@@ -1,0 +1,73 @@
+{
+  "fastembed": {
+    "mode": "fastembed",
+    "model_load_s": 1.7,
+    "by_memory_count": {
+      "20": {
+        "first_query_ms": 7.1,
+        "p50_ms": 6.0,
+        "p95_ms": 8.0,
+        "max_ms": 11.3
+      },
+      "200": {
+        "first_query_ms": 14.0,
+        "p50_ms": 11.3,
+        "p95_ms": 14.7,
+        "max_ms": 51.5
+      },
+      "1000": {
+        "first_query_ms": 34.4,
+        "p50_ms": 36.2,
+        "p95_ms": 41.4,
+        "max_ms": 73.1
+      }
+    }
+  },
+  "lexical": {
+    "mode": "lexical",
+    "model_load_s": 0.0,
+    "by_memory_count": {
+      "20": {
+        "first_query_ms": 0.7,
+        "p50_ms": 0.4,
+        "p95_ms": 0.5,
+        "max_ms": 0.9
+      },
+      "200": {
+        "first_query_ms": 3.2,
+        "p50_ms": 3.2,
+        "p95_ms": 4.0,
+        "max_ms": 5.1
+      },
+      "1000": {
+        "first_query_ms": 17.3,
+        "p50_ms": 16.6,
+        "p95_ms": 19.5,
+        "max_ms": 39.1
+      }
+    }
+  },
+  "cost": {
+    "measured_tokens_per_conversation": {
+      "prompt": 2093,
+      "completion": 418
+    },
+    "assumptions": {
+      "conversations_per_user_month": 30,
+      "turns_per_conversation": 6,
+      "memory_context_tokens_per_turn": 150,
+      "control_turn_rate": 0.05,
+      "price_per_M_in": 0.075,
+      "price_per_M_out": 0.3
+    },
+    "usd_per_user_month": {
+      "learning": 0.00848,
+      "controls": 0.00017,
+      "added_reply_context": 0.00202,
+      "total": 0.01067
+    },
+    "usd_per_month_at_1M_users": 10669,
+    "target_per_user": 0.02,
+    "storage_note": "~1.7 KB/memory incl. 384-d float32 embedding; 50 memories/user ~ 85 KB"
+  }
+}

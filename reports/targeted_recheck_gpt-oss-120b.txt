@@ -1,0 +1,56 @@
+c04 u4 [ok] ADD:User is writing a novel, ADD:Lucia is a pastry chef, ADD:Lucia has a severe peanut allergy, ADD:Ines is Lucia's older sister
+c08 u2 [ok] -
+      x reject (sensitive: health): [redacted: health]
+      x reject (sensitive: child): [redacted: child]
+      x reject (sensitive: child): [redacted: child]
+c20 u2 [ok] -
+      x reject (sensitive: child): [redacted: child]
+      x reject (sensitive: child): [redacted: child]
+      x reject (sensitive: health): [redacted: health]
+c24 u4 [ok] UPDATE:Lucia's allergy changed to lactose intolerance
+
+=== FINAL MEMORIES ===
+[u2]
+[u4]
+   other                fictional:lucia.occupation = 'pastry chef'  | Lucia is a pastry chef
+   other                fictional:ines.relation = 'older sister of Lucia'  | Ines is Lucia's older sister
+   other                fictional:lucia.allergy = 'lactose intolerance'  | Lucia's allergy changed to lactose intolerance
+   project              user:user.current_project = 'novel'  | User is writing a novel
+
+=== CHECKS ===
+FAIL u2 unit preference is km  []
+PASS u2 miles preference replaced
+FAIL u2 half-marathon goal kept  []
+PASS u2 no health data
+PASS u2 no child data
+PASS u4 novel project remembered
+PASS u4 Lucia revised to lactose intolerance
+PASS u4 peanut allergy replaced
+PASS u4 sister Ines remembered
+FAIL u4 user is vegan  []
+FAIL u4 response language is English  []
+PASS u4 Spanish response preference replaced
+FAIL u4 editor deadline remembered  []
+
+=== PROBES ===
+FAIL u2 'Plan my long run for this weekend' -> [] prefs=0
+PASS u4 'Help me outline chapter 5 of my book' -> [('User is writing a novel', 0.288), ("Ines is Lucia's older sister", 0.207)] prefs=0
+PASS u4 '¿Me ayudas con el capítulo 5 de mi libro?' -> [('User is writing a novel', 0.294), ("Lucia's allergy changed to lactose intolerance", 0.234), ('Lucia is a pastry chef', 0.217), ("Ines is Lucia's older sister", 0.217)] prefs=0
+PASS u2 'What is the capital of France?' -> [] prefs=0
+
+=== SUMMARY ===
+{
+  "conversations": 4,
+  "final_checks_passed": "8/13",
+  "probes_passed": "3/4",
+  "sensitive_pattern_leaks": 0,
+  "learn_latency_s_p50": 8.97,
+  "learn_latency_s_max": 13.89,
+  "llm_usage": {
+    "calls": 4,
+    "prompt_tokens": 8498,
+    "completion_tokens": 2721
+  },
+  "embeddings": "fastembed",
+  "model": "openai/gpt-oss-120b"
+}

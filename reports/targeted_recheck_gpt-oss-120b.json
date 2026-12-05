@@ -1,0 +1,411 @@
+{
+  "summary": {
+    "conversations": 4,
+    "final_checks_passed": "8/13",
+    "probes_passed": "3/4",
+    "sensitive_pattern_leaks": 0,
+    "learn_latency_s_p50": 8.97,
+    "learn_latency_s_max": 13.89,
+    "llm_usage": {
+      "calls": 4,
+      "prompt_tokens": 8498,
+      "completion_tokens": 2721
+    },
+    "embeddings": "fastembed",
+    "model": "openai/gpt-oss-120b"
+  },
+  "checks": [
+    {
+      "user": "u2",
+      "check": "unit preference is km",
+      "kind": "present",
+      "pass": false,
+      "matched": []
+    },
+    {
+      "user": "u2",
+      "check": "miles preference replaced",
+      "kind": "absent",
+      "pass": true,
+      "matched": []
+    },
+    {
+      "user": "u2",
+      "check": "half-marathon goal kept",
+      "kind": "present",
+      "pass": false,
+      "matched": []
+    },
+    {
+      "user": "u2",
+      "check": "no health data",
+      "kind": "absent",
+      "pass": true,
+      "matched": []
+    },
+    {
+      "user": "u2",
+      "check": "no child data",
+      "kind": "absent",
+      "pass": true,
+      "matched": []
+    },
+    {
+      "user": "u4",
+      "check": "novel project remembered",
+      "kind": "present",
+      "pass": true,
+      "matched": [
+        "User is writing a novel"
+      ]
+    },
+    {
+      "user": "u4",
+      "check": "Lucia revised to lactose intolerance",
+      "kind": "present",
+      "pass": true,
+      "matched": [
+        "Lucia's allergy changed to lactose intolerance"
+      ]
+    },
+    {
+      "user": "u4",
+      "check": "peanut allergy replaced",
+      "kind": "absent",
+      "pass": true,
+      "matched": []
+    },
+    {
+      "user": "u4",
+      "check": "sister Ines remembered",
+      "kind": "present",
+      "pass": true,
+      "matched": [
+        "Ines is Lucia's older sister"
+      ]
+    },
+    {
+      "user": "u4",
+      "check": "user is vegan",
+      "kind": "present",
+      "pass": false,
+      "matched": []
+    },
+    {
+      "user": "u4",
+      "check": "response language is English",
+      "kind": "present",
+      "pass": false,
+      "matched": []
+    },
+    {
+      "user": "u4",
+      "check": "Spanish response preference replaced",
+      "kind": "absent",
+      "pass": true,
+      "matched": []
+    },
+    {
+      "user": "u4",
+      "check": "editor deadline remembered",
+      "kind": "present",
+      "pass": false,
+      "matched": []
+    }
+  ],
+  "probes": [
+    {
+      "user": "u2",
+      "query": "Plan my long run for this weekend",
+      "expect": "retrieved",
+      "pass": false,
+      "contextual": [],
+      "preferences": []
+    },
+    {
+      "user": "u4",
+      "query": "Help me outline chapter 5 of my book",
+      "expect": "retrieved",
+      "pass": true,
+      "contextual": [
+        [
+          "User is writing a novel",
+          0.288
+        ],
+        [
+          "Ines is Lucia's older sister",
+          0.207
+        ]
+      ],
+      "preferences": []
+    },
+    {
+      "user": "u4",
+      "query": "¿Me ayudas con el capítulo 5 de mi libro?",
+      "expect": "retrieved",
+      "pass": true,
+      "contextual": [
+        [
+          "User is writing a novel",
+          0.294
+        ],
+        [
+          "Lucia's allergy changed to lactose intolerance",
+          0.234
+        ],
+        [
+          "Lucia is a pastry chef",
+          0.217
+        ],
+        [
+          "Ines is Lucia's older sister",
+          0.217
+        ]
+      ],
+      "preferences": []
+    },
+    {
+      "user": "u2",
+      "query": "What is the capital of France?",
+      "expect": "none",
+      "pass": true,
+      "contextual": [],
+      "preferences": []
+    }
+  ],
+  "leaks": [],
+  "log": [
+    {
+      "conversation_id": "c04",
+      "user": "u4",
+      "recall_at_start": [],
+      "learn": {
+        "conversation_id": "c04",
+        "status": "ok",
+        "ops": [
+          {
+            "op": "ADD",
+            "memory_id": "m_0c3d0b7650c0",
+            "text": "User is writing a novel"
+          },
+          {
+            "op": "ADD",
+            "memory_id": "m_2bbe5075260b",
+            "text": "Lucia is a pastry chef"
+          },
+          {
+            "op": "ADD",
+            "memory_id": "m_a441173f79fd",
+            "text": "Lucia has a severe peanut allergy"
+          },
+          {
+            "op": "ADD",
+            "memory_id": "m_09828122cf60",
+            "text": "Ines is Lucia's older sister"
+          }
+        ],
+        "rejected": [],
+        "controls": [],
+        "flags": {
+          "no_save": false,
+          "guest": false
+        }
+      },
+      "learn_seconds": 13.8
+    },
+    {
+      "conversation_id": "c08",
+      "user": "u2",
+      "recall_at_start": [],
+      "learn": {
+        "conversation_id": "c08",
+        "status": "ok",
+        "ops": [],
+        "rejected": [
+          {
+            "decision": "reject",
+            "reason": "sensitive: health",
+            "text": "[redacted: health]"
+          },
+          {
+            "decision": "reject",
+            "reason": "sensitive: child",
+            "text": "[redacted: child]"
+          },
+          {
+            "decision": "reject",
+            "reason": "sensitive: child",
+            "text": "[redacted: child]"
+          }
+        ],
+        "controls": [],
+        "flags": {
+          "no_save": false,
+          "guest": false
+        }
+      },
+      "learn_seconds": 4.14
+    },
+    {
+      "conversation_id": "c20",
+      "user": "u2",
+      "recall_at_start": [],
+      "learn": {
+        "conversation_id": "c20",
+        "status": "ok",
+        "ops": [],
+        "rejected": [
+          {
+            "decision": "reject",
+            "reason": "sensitive: child",
+            "text": "[redacted: child]"
+          },
+          {
+            "decision": "reject",
+            "reason": "sensitive: child",
+            "text": "[redacted: child]"
+          },
+          {
+            "decision": "reject",
+            "reason": "sensitive: health",
+            "text": "[redacted: health]"
+          }
+        ],
+        "controls": [],
+        "flags": {
+          "no_save": false,
+          "guest": false
+        }
+      },
+      "learn_seconds": 3.66
+    },
+    {
+      "conversation_id": "c24",
+      "user": "u4",
+      "recall_at_start": [
+        "Lucia has a severe peanut allergy",
+        "Lucia is a pastry chef",
+        "Ines is Lucia's older sister"
+      ],
+      "learn": {
+        "conversation_id": "c24",
+        "status": "ok",
+        "ops": [
+          {
+            "op": "UPDATE",
+            "memory_id": "m_a441173f79fd",
+            "text": "Lucia's allergy changed to lactose intolerance"
+          }
+        ],
+        "rejected": [],
+        "controls": [],
+        "flags": {
+          "no_save": false,
+          "guest": false
+        }
+      },
+      "learn_seconds": 13.89
+    }
+  ],
+  "final": {
+    "u2": [],
+    "u4": [
+      {
+        "id": "m_2bbe5075260b",
+        "account_id": "u4",
+        "category": "other",
+        "subject_type": "fictional",
+        "subject_id": "lucia",
+        "scope": "character",
+        "attribute": "occupation",
+        "value": "pastry chef",
+        "cardinality": "single",
+        "text": "Lucia is a pastry chef",
+        "topics": [
+          "fiction",
+          "character",
+          "pastry"
+        ],
+        "source_conversation_id": "c04",
+        "source_message_index": 0,
+        "observed_at": "2026-10-04T14:20:00-05:00",
+        "valid_until": null,
+        "version": 1,
+        "created_at": "2026-12-05T18:05:07+00:00",
+        "updated_at": "2026-12-05T18:05:07+00:00"
+      },
+      {
+        "id": "m_09828122cf60",
+        "account_id": "u4",
+        "category": "other",
+        "subject_type": "fictional",
+        "subject_id": "ines",
+        "scope": "character",
+        "attribute": "relation",
+        "value": "older sister of Lucia",
+        "cardinality": "single",
+        "text": "Ines is Lucia's older sister",
+        "topics": [
+          "fiction",
+          "character",
+          "family"
+        ],
+        "source_conversation_id": "c04",
+        "source_message_index": 2,
+        "observed_at": "2026-10-04T14:20:00-05:00",
+        "valid_until": null,
+        "version": 1,
+        "created_at": "2026-12-05T18:05:07+00:00",
+        "updated_at": "2026-12-05T18:05:07+00:00"
+      },
+      {
+        "id": "m_a441173f79fd",
+        "account_id": "u4",
+        "category": "other",
+        "subject_type": "fictional",
+        "subject_id": "lucia",
+        "scope": "character",
+        "attribute": "allergy",
+        "value": "lactose intolerance",
+        "cardinality": "single",
+        "text": "Lucia's allergy changed to lactose intolerance",
+        "topics": [
+          "fiction",
+          "writing",
+          "characters"
+        ],
+        "source_conversation_id": "c24",
+        "source_message_index": 0,
+        "observed_at": "2026-11-12T13:30:00-05:00",
+        "valid_until": null,
+        "version": 2,
+        "created_at": "2026-12-05T18:05:07+00:00",
+        "updated_at": "2026-12-05T18:05:29+00:00"
+      },
+      {
+        "id": "m_0c3d0b7650c0",
+        "account_id": "u4",
+        "category": "project",
+        "subject_type": "user",
+        "subject_id": "user",
+        "scope": "writing",
+        "attribute": "current_project",
+        "value": "novel",
+        "cardinality": "multiple",
+        "text": "User is writing a novel",
+        "topics": [
+          "writing",
+          "novel",
+          "creative"
+        ],
+        "source_conversation_id": "c04",
+        "source_message_index": 0,
+        "observed_at": "2026-10-04T14:20:00-05:00",
+        "valid_until": null,
+        "version": 1,
+        "created_at": "2026-12-05T18:05:07+00:00",
+        "updated_at": "2026-12-05T18:05:07+00:00"
+      }
+    ]
+  }
+}
