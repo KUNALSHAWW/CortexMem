@@ -160,9 +160,13 @@ class Harness:
             pg.get_by_test_id("stSidebar").get_by_text("🔒 Private chat", exact=True).click()  # the label is the target
             (expect(sw).to_be_checked() if private else expect(sw).not_to_be_checked())
             self.idle(pg)
+        uid = pg.get_by_role("combobox", name="Synthetic account").input_value().split()[0]
+        before = len(self.api("GET", f"/accounts/{uid}/chats")[1])
         pg.get_by_role("button", name="✏️ New chat", exact=True).click()
+        wait_until(lambda: len(self.api("GET", f"/accounts/{uid}/chats")[1]) == before + 1, "new chat not created")
         self.idle(pg)
         expect(pg.get_by_role("heading", name="New chat", level=4)).to_be_visible()
+        expect(pg.get_by_role("group", name="Chat message from user")).to_have_count(0)
 
     def send(self, pg, text) -> str:
         n = pg.get_by_role("group", name="Chat message from assistant").count()
@@ -249,6 +253,7 @@ def s2(h, pg):
           f"memories after learning: {texts}")
     exp_ = h.panel(pg)
     expect(exp_).to_contain_text(re.compile("vegetarian", re.I))
+    expect(exp_.get_by_text(re.compile("vegetarian", re.I)).first).to_be_in_viewport(ratio=1)  # expander fully open
     h.shot(pg, "01-memory-recall.png")
 
 
@@ -334,8 +339,12 @@ def s9(h, pg):
     pg.get_by_text("Yes, delete every memory").click()
     expect(pg.get_by_role("checkbox", name="Yes, delete every memory")).to_be_checked()
     pg.get_by_role("button", name="Forget everything", exact=True).click()
-    wait_until(lambda: h.db_count(ALEX) == 0, "forget-all did not reach the DB")
+    expect(pg.get_by_text(re.compile(r"Deleted \d+ memories"))).to_be_visible()  # wait for the UI confirmation
     h.idle(pg)
+    check(h.db_count(ALEX) == 0, "forget-all did not reach the DB")
+    con = sqlite3.connect(f"file:{h.db}?mode=ro", uri=True)
+    check(con.execute("SELECT forget_all_at FROM accounts WHERE id=?", (ALEX,)).fetchone()[0], "forget_all_at not set")
+    con.close()
     h.chat_view(pg)
     h.new_chat(pg)  # flushes the old chat: its pre-forget messages must not come back
     check(h.memories(ALEX) == [] and h.db_count(ALEX) == 0, f"resurrected: {h.memories(ALEX)}")
@@ -352,6 +361,7 @@ def s10(h, pg):
     h.send(pg, "I live in Madrid. Any dinner ideas?")
     exp_ = h.panel(pg)
     expect(exp_).to_contain_text("No memories were provided")
+    expect(exp_.get_by_text("No memories were provided")).to_be_in_viewport(ratio=1)
     h.send(pg, "what do you remember about me?")
     h.shot(pg, "03-private-chat.png")
     h.new_chat(pg)  # private chat is never learned
@@ -405,11 +415,13 @@ def s13(h, pg):
     h.new_user(pg, BEA)
     check(h.memories(BEA) == [], "new account sees memories")
     alex_chats = h.api("GET", f"/accounts/{ALEX}/chats")[1]
-    expect(pg.get_by_role("button", name=alex_chats[0]["title"], exact=True)).to_have_count(0)
-    check(h.api("GET", f"/accounts/{BEA}/chats/{alex_chats[0]['id']}")[0] == 404, "cross-account chat readable")
-    check(h.api("DELETE", f"/accounts/{BEA}/chats/{alex_chats[0]['id']}")[0] == 404, "cross-account chat deletable")
+    titles = [c["title"] for c in alex_chats]
+    mine = next(c for c in alex_chats if titles.count(c["title"]) == 1 and c["title"] != "New chat")
+    expect(pg.get_by_role("button", name=mine["title"], exact=True)).to_have_count(0)
+    check(h.api("GET", f"/accounts/{BEA}/chats/{mine['id']}")[0] == 404, "cross-account chat readable")
+    check(h.api("DELETE", f"/accounts/{BEA}/chats/{mine['id']}")[0] == 404, "cross-account chat deletable")
     h.switch_user(pg, ALEX)
-    expect(pg.get_by_role("button", name=alex_chats[0]["title"], exact=True)).to_be_visible()
+    expect(pg.get_by_role("button", name=mine["title"], exact=True)).to_be_visible()
 
 
 @scenario(14, "Reruns and resubmits create no duplicates")
@@ -469,7 +481,8 @@ def s17(h, pg):
     h.new_chat(pg)
     h.send(pg, "I live in Berlin now.")  # pending
     chats = h.api("GET", f"/accounts/{ALEX}/chats")[1]
-    pending = chats[0]
+    pending = next(c for c in chats if c["title"].startswith("I live in Berlin"))
+    check(pending["pending_learning"], "Berlin chat should still be unlearned")
     n = len(h.memories(ALEX))
     h.row(pg, pending["title"], pg.get_by_test_id("stSidebar")).get_by_role("button", name="🗑").click()
     wait_until(lambda: h.api("GET", f"/accounts/{ALEX}/chats/{pending['id']}")[0] == 404, "chat not deleted")
@@ -477,7 +490,7 @@ def s17(h, pg):
     h.new_chat(pg)
     check(len(h.memories(ALEX)) == n and not any("berlin" in m["text"].lower() for m in h.memories(ALEX)),
           "deleted chat's unlearned message was learned")
-    learned = next(c for c in chats[1:] if c["message_count"] > 0)
+    learned = next(c for c in chats if c["message_count"] > 0 and c["id"] != pending["id"])
     h.row(pg, learned["title"], pg.get_by_test_id("stSidebar")).get_by_role("button", name="🗑").click()
     h.idle(pg)
     check(len(h.memories(ALEX)) == n, "deleting a learned chat deleted memories")

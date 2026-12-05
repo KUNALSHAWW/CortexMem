@@ -63,6 +63,10 @@ def rerun():
     st.rerun()
 
 
+def plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
 def safe(fn, *a, **kw):
     try:
         return fn(*a, **kw)
@@ -109,7 +113,7 @@ with st.sidebar:
         ss.account = ids[0] if ids else None
     if ids:
         choice = st.selectbox("Synthetic account", ids, index=ids.index(ss.account),
-                              format_func=lambda i: f"{i}  ({next(a['memory_count'] for a in accounts if a['id'] == i)} memories)")
+                              format_func=lambda i: f"{i}  ({plural(next(a['memory_count'] for a in accounts if a['id'] == i), 'memory', 'memories')})")
         if choice != ss.account:
             end_current_chat()
             ss.account, ss.chat_id = choice, None

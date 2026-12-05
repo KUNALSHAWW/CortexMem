@@ -14,3 +14,4 @@ reports/*.raw.json
 conversations.jsonl
 .gstack/
 sessions.zip
+reports/acceptance_*/
