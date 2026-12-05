@@ -39,7 +39,7 @@ def chat(private=False):
 
 
 def say(cid, text):
-    r = call("POST", f"/chats/{cid}/messages", json={"content": text})
+    r = call("POST", f"/accounts/{A}/chats/{cid}/messages", json={"content": text})
     log(f"\n> **user:** {text}")
     log(f">\n> **assistant:** {r['reply'].strip()[:600]}")
     if r["action"]:
@@ -50,7 +50,7 @@ def say(cid, text):
 
 
 def end(cid):
-    rep = call("POST", f"/chats/{cid}/end")
+    rep = call("POST", f"/accounts/{A}/chats/{cid}/end")
     ops = [f"{o['op']} {o['text']}" for o in rep.get("ops", []) if o["op"] != "NOOP"]
     log(f"\n*chat ended → learning:* `{rep.get('status')}` " + ("; ".join(ops) if ops else rep.get("reason", "")))
     for x in rep.get("rejected", []):

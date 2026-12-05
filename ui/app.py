@@ -3,6 +3,7 @@
 Run:  streamlit run ui/app.py   (API must be running: uvicorn cortexmem.api:app --host 127.0.0.1 --port 8000)
 """
 import sys
+import uuid
 from pathlib import Path
 
 import requests
@@ -54,15 +55,14 @@ ss = st.session_state
 ss.setdefault("account", None)
 ss.setdefault("chat_id", None)
 ss.setdefault("page", "Chat")
-ss.setdefault("retrieved", {})  # {chat_id: {assistant_msg_index: retrieved}}  transient, per browser session
-ss.setdefault("deleted_ids", set())
+ss.setdefault("retrieved", {})  # {chat_id: {assistant_msg_index: retrieved}}; filtered against live ids on render
 ss.setdefault("flash", None)
 
 
 def end_current_chat():
     """Flush learning for the open chat before switching (server also flushes on new chat / next message)."""
     if ss.chat_id:
-        rep = safe(api, "POST", f"/chats/{ss.chat_id}/end")
+        rep = safe(api, "POST", f"/accounts/{ss.account}/chats/{ss.chat_id}/end")
         if rep and rep.get("ops"):
             changed = [o for o in rep["ops"] if o["op"] != "NOOP"]
             if changed:
@@ -136,8 +136,9 @@ with st.sidebar:
             open_chat(c["id"])
             st.rerun()
         if cols[1].button("🗑", key=f"del_{c['id']}", help="Delete chat transcript (does not delete memories)"):
-            r = safe(api, "DELETE", f"/chats/{c['id']}")
+            r = safe(api, "DELETE", f"/accounts/{ss.account}/chats/{c['id']}")
             if r:
+                ss.retrieved.pop(c["id"], None)
                 ss.flash = "Chat deleted." + (" Its unsaved learning was discarded." if r["discarded_pending_learning"] else
                                               " Memories already learned from it are kept (manage them separately).")
                 if ss.chat_id == c["id"]:
@@ -163,23 +164,27 @@ if ss.flash:
 
 
 # --------------------------------------------------------------------------- memory panel
-def memory_panel(retrieved: dict, key: str):
-    prefs, mems = retrieved.get("preferences", []), retrieved.get("memories", [])
+def memory_panel(retrieved: dict, key: str, live_ids: set):
+    """Shows what this reply was given, minus anything deleted since: a deleted memory's text is never re-shown."""
+    prefs = [m for m in retrieved.get("preferences", []) if m["id"] in live_ids]
+    mems = [m for m in retrieved.get("memories", []) if m["id"] in live_ids]
+    gone = len(retrieved.get("preferences", [])) + len(retrieved.get("memories", [])) - len(prefs) - len(mems)
     n = len(prefs) + len(mems)
     with st.expander(f"🧠 Memories provided to assistant ({n})", expanded=False):
-        if not n:
+        if not n and not gone:
             st.caption("No memories were provided for this reply.")
+        if gone:
+            st.caption(f"{gone} memor{'y' if gone == 1 else 'ies'} used for this reply {'has' if gone == 1 else 'have'} "
+                       "since been deleted.")
         for kind, items in (("Response preference", prefs), ("Context", mems)):
             for m in items:
                 cols = st.columns([8, 1])
-                gone = m["id"] in ss.deleted_ids
                 score = f" · score {m['score']}" if "score" in m else ""
-                cols[0].markdown(("~~" if gone else "") + m["text"] + ("~~ *(deleted)*" if gone else "")
-                                 + f"  \n<span class='cm-muted'>{kind} · {m['category']} · {m['id']}{score}</span>",
+                cols[0].markdown(m["text"] + f"  \n<span class='cm-muted'>{kind} · {m['category']} · {m['id']}{score}</span>",
                                  unsafe_allow_html=True)
-                if not gone and cols[1].button("🗑", key=f"pd_{key}_{m['id']}", help="Delete this memory everywhere"):
+                if cols[1].button("🗑", key=f"pd_{key}_{m['id']}", help="Delete this memory everywhere"):
                     if safe(api, "DELETE", f"/accounts/{ss.account}/memories/{m['id']}"):
-                        ss.deleted_ids.add(m["id"])
+                        ss.flash = "Memory deleted."
                         st.rerun()
 
 
@@ -191,7 +196,7 @@ def chat_page():
                     "used in later chats for the same user. Say <i>“forget that”</i> or <i>“what do you remember about "
                     "me?”</i> any time.</div>", unsafe_allow_html=True)
         return
-    chat = safe(api, "GET", f"/chats/{ss.chat_id}")
+    chat = safe(api, "GET", f"/accounts/{ss.account}/chats/{ss.chat_id}")
     if chat is None:
         ss.chat_id = None
         return
@@ -205,18 +210,21 @@ def chat_page():
     st.markdown(f"#### {chat['title']}  {pills}", unsafe_allow_html=True)
 
     per_chat = ss.retrieved.setdefault(ss.chat_id, {})
+    live_ids = {m["id"] for m in (safe(api, "GET", f"/accounts/{ss.account}/memories") or [])} if per_chat else set()
     for i, m in enumerate(chat["messages"]):
         with st.chat_message(m["role"]):
             st.markdown(m["content"])
             if m["role"] == "assistant" and i in per_chat:
-                memory_panel(per_chat[i], f"{ss.chat_id}_{i}")
+                memory_panel(per_chat[i], f"{ss.chat_id}_{i}", live_ids)
 
     prompt = st.chat_input("Message CortexMem…")  # returns a value once per submit: reruns don't resend
     if prompt:
         with st.chat_message("user"):
             st.markdown(prompt)
         with st.chat_message("assistant"), st.spinner("Thinking…"):
-            r = safe(api, "POST", f"/chats/{ss.chat_id}/messages", json={"content": prompt})
+            # idempotency key: a resubmitted/rerun request returns the first result instead of a second turn
+            r = safe(api, "POST", f"/accounts/{ss.account}/chats/{ss.chat_id}/messages",
+                     json={"content": prompt, "client_msg_id": uuid.uuid4().hex})
         if r:
             per_chat[r["chat"]["message_count"] - 1] = r["retrieved"]
             for w in r.get("warnings", []):
@@ -229,8 +237,19 @@ def manage_page():
     st.markdown(f"## Manage memories · `{ss.account}`")
     st.markdown("<div class='cm-muted'><b>Deleting a memory</b> removes it from the database immediately (secure-delete) "
                 "and it is never re-learned from conversations that were already processed. <b>Deleting a chat</b> only "
-                "removes the transcript; memories learned from it stay until you delete them here.</div>",
+                "removes the transcript; memories learned from it stay until you delete them here. Chat transcripts live "
+                "only in the running API process (never written to disk).</div>",
                 unsafe_allow_html=True)
+    pending = [c for c in (safe(api, "GET", f"/accounts/{ss.account}/chats") or []) if c["pending_learning"]]
+    if pending:
+        cols = st.columns([4, 1])
+        cols[0].warning(f"{len(pending)} open chat(s) have messages that are not learned yet, so they are not listed "
+                        "below. They are learned when you start a new chat or send the next message.")
+        if cols[1].button("Save learning now"):
+            with st.spinner("Learning…"):
+                for c in pending:
+                    safe(api, "POST", f"/accounts/{ss.account}/chats/{c['id']}/end")
+            st.rerun()
     mems = safe(api, "GET", f"/accounts/{ss.account}/memories")
     if mems is None:
         return
