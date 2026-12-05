@@ -1,19 +1,19 @@
 # CortexMem
 
-A conversational memory layer for a chat assistant. Built for the Harmony take-home.
+A conversational memory layer for a chat assistant, built for the Harmony take-home. It learns what to remember,
+recalls relevant memories in new conversations, lets the user see, edit and delete memories (including "forget that"
+in chat), and updates memories when facts change.
 
-It does the four required things:
+**The LLM proposes; deterministic Python decides.** Account scoping, evidence checks, the privacy policy, chronology,
+identity matching and every write are code. The LLM (Groq `openai/gpt-oss-20b`, JSON mode + Pydantic) only proposes
+candidates and interprets commands. All data in this repo is synthetic.
 
-| Requirement | How |
-|---|---|
-| 1. Learn what to remember | At each conversation boundary, one LLM call proposes atomic, structured memories. Deterministic code validates the evidence, applies the privacy policy, reconciles the result with existing memories and commits it in one SQLite transaction. |
-| 2. Use relevant memories in a new conversation | Local hybrid retrieval with no extra LLM call: multilingual embeddings plus lexical overlap, scoped to the account, thresholded, top 5. Response preferences (language, format, length, explanation level) are always applied. The IDs of retrieved memories are returned with every reply. |
-| 3. See and delete memories, including "forget that" | Manage Memories page and API (list, edit, delete, forget everything). In chat, "forget that", "forget my job search" and "what do you remember about me?" are interpreted and executed synchronously. Success is confirmed only after the delete commits. |
-| 4. Update when something changes | Matching is identity-first, on `(subject, attribute, scope)`. Single-valued facts (city, units, language, opening hours) are replaced, with version +1. Multi-valued facts accumulate. An older observation never overwrites a newer one. |
+![Memory recall](docs/screenshots/01-memory-recall.png)
 
-> All data is synthetic. Account selection in the UI is for demonstration only. See [Security and auth](#security-and-auth).
+*All screenshots were captured by the automated Playwright run against the real Streamlit UI and FastAPI backend with a
+**mocked LLM provider**: assistant replies read "(mock assistant)" and are not live model output. More:
+[managing memories](docs/screenshots/02-manage-memories.png), [private chat](docs/screenshots/03-private-chat.png).*
 
----
 
 ## Quick start (Windows, PowerShell)
 
@@ -21,301 +21,149 @@ It does the four required things:
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env        # then put your GROQ_API_KEY in .env
+copy .env.example .env        # then set GROQ_API_KEY in .env (not needed for tests)
 ```
 
 | What | Command |
 |---|---|
-| Unit + integration tests (mocked LLM, no key needed) | `python -m pytest -q` |
-| Replay `conversations.jsonl` chronologically and evaluate | `python scripts/replay.py --data path\to\conversations.jsonl` |
-| Latency benchmark + cost model | `python scripts/benchmark.py` |
+| Deterministic tests (mocked LLM, no key) | `python -m pytest -q` |
 | API | `uvicorn cortexmem.api:app --host 127.0.0.1 --port 8000` |
 | UI (API must be running) | `streamlit run ui/app.py` → http://127.0.0.1:8501 |
-| Pre-load the 6 dataset users into the UI's database | `python scripts/replay.py --db data/cortexmem.db --keep-db` |
-| Scripted live demo through the API | `python scripts/demo_chat.py` → `reports/demo_transcript.md` |
+| Live replay of the supplied 30 conversations | `python scripts/replay.py --data path\to\conversations.jsonl` |
+| Live replay of the independent synthetic set | `python scripts/replay.py --data evaluation/synthetic_conversations.jsonl` |
+| Latency + cost (local; `--live-control` adds ~6 real calls) | `python scripts/benchmark.py` |
+| Browser acceptance (own ports, own `data/acceptance_*.db`) | `pip install -r requirements-dev.txt` then `python tests/acceptance/run_acceptance.py --mode mock` |
 
-`replay.py` also finds the dataset automatically at `data/conversations.jsonl` or `../conversations.jsonl`. The dataset and the assessment PDF are deliberately **not** committed.
+`replay.py` also finds the dataset at `data/conversations.jsonl` or `../conversations.jsonl`. The dataset and the
+assessment PDF are not committed. Replays write to `data/replay_<model>.db`, never to the demo database. Settings are
+in `.env.example` and `cortexmem/config.py` (`CORTEXMEM_EMBEDDINGS=lexical` runs without the embedding model).
 
-Useful environment variables are listed in `.env.example` and `cortexmem/config.py`:
+## How it works
 
-- `CORTEXMEM_LLM_MODEL`: default `openai/gpt-oss-20b`.
-- `CORTEXMEM_EMBEDDINGS=lexical`: runs without the embedding model (the documented fallback).
-- Retrieval thresholds.
-
----
-
-## Architecture
-
-A modular monolith. One `MemoryService` is shared by the API, the UI (through the API), the replay/eval scripts and the tests. There is no duplicated business logic.
-
-```
-                       ┌──────────────── MemoryService (cortexmem/service.py) ───────────────┐
- conversation ──LEARN──▶ LLM analysis ─▶ policy.check ─▶ forget/rule guards ─▶ reconcile ─▶ 1 SQLite tx
- (boundary/flush)      │  (Groq, JSON)   (deterministic)                        (identity-first)   + watermark
-                       │                                                                         + generation check
- user turn ───RECALL───▶ account filter ─▶ response prefs + hybrid rank (cosine 0.7 + lexical 0.3) ─▶ top-k, budget
- (every reply, local)  │
- user turn ──CONTROL───▶ keyword gate ─▶ LLM interprets command ─▶ validate ids ∈ account ─▶ tx ─▶ confirm
-                       └─────────────────────────────────────────────────────────────────────────────────────┘
- Streamlit UI ──HTTP──▶ FastAPI (cortexmem/api.py)          Store (SQLite) · Embedder (FastEmbed) · GroqLLM
+```mermaid
+flowchart LR
+    UI["Streamlit UI"] -->|HTTP| API["FastAPI"]
+    API --> SVC["MemoryService"]
+    SVC -.->|chat reply| LLM["Groq gpt-oss-20b<br/>JSON mode + Pydantic"]
+    SVC --> L["Learn<br/>extract → policy → reconcile"]
+    SVC --> C["Control<br/>show · forget · no-save"]
+    SVC --> R["Recall<br/>embeddings + lexical, no LLM"]
+    L --> LLM
+    C --> LLM
+    L --> DB[("SQLite<br/>memories + embeddings")]
+    C --> DB
+    R --> DB
 ```
 
-| File | Role |
+- **Learn** runs at conversation boundaries (new chat, switching chats, explicit end, historical ingestion). One LLM
+  call proposes atomic facts with a subject (`user`, `person:kavya`, `fictional:lucia`, ...), attribute, scope and an
+  evidence quote. Code checks the quote against new user messages, applies the policy and reconciles by exact identity
+  `(subject, attribute, scope)`: ADD / UPDATE / NOOP / DELETE / ABSTAIN. Everything commits in one transaction that
+  first re-checks the account's generation counter.
+- **Recall** runs on every reply with no LLM call. General response preferences (language, format, length) are always
+  applied. Contextual memories are ranked `0.7·cosine + 0.3·lexical` (multilingual MiniLM via FastEmbed); threshold
+  0.20, top 5, 1,200 characters. Zero results is normal. Retrieved memory ids are returned with each reply.
+- **Control** handles "forget that", "what do you remember about me?", "forget everything", "don't save this chat".
+  The intent call never sees stored memories. In a private chat the target is matched locally, so nothing about
+  memory reaches the provider. The delete commits before the assistant confirms it.
+
+Details, the data model and the deletion boundaries are in [docs/architecture.md](docs/architecture.md).
+
+## Privacy decision: Legal wins
+
+The brief's asks conflict (Legal: "nothing sensitive"; users: "remember my diabetes"). CortexMem never stores health,
+financial, religious, child-related or credential facts about the real user, **even when asked**. Fiction is allowed
+("my character Lucia has a peanut allergy" is about `fictional:lucia`, not the user). The cost is real: no persistent
+health personalisation. In production that would be a separate, consented, governed feature.
+
+Enforcement is two channels: the LLM's sensitivity label **or** a deterministic keyword backstop rejects a candidate,
+and an unknown label counts as sensitive. Manual edits go through the same subject-aware policy plus an LLM
+fact-check, and fail closed (HTTP 503) if the classifier is unavailable. This reduces risk; it is not a guarantee.
+Keywords miss paraphrases and labels can be wrong. The replay reports semantic leaks separately from keyword leaks for
+exactly that reason.
+
+Session modes: **private chat** (no memory read or written, transcript never sent for extraction), **guest** ("this is
+Sam on Alex's account": owner memory is not read, changed or shown), **no-save** ("don't save anything from this
+chat", honoured even late, and memories already learned from that chat are purged).
+
+## Deletion and consistency
+
+| Action | Effect |
 |---|---|
-| `cortexmem/service.py` | Learn, recall and control paths, plus live chat sessions |
-| `cortexmem/policy.py` | Deterministic V1 privacy and safety policy, independent of the LLM's labels |
-| `cortexmem/store.py` | The only module that writes SQL: parameterised queries, transactions, `secure_delete` |
-| `cortexmem/llm.py` | Groq provider: JSON output, Pydantic validation, retries, token accounting |
-| `cortexmem/embeddings.py` | FastEmbed (`paraphrase-multilingual-MiniLM-L12-v2`, CPU) and lexical tools |
-| `cortexmem/models.py` | Pydantic schemas for everything the LLM returns |
-| `cortexmem/prompts.py` | Prompt text |
-| `cortexmem/api.py` | FastAPI surface |
-| `ui/app.py` | Streamlit demo (HTTP client only) |
-| `evaluation/dataset_expectations.py` | Expected outcomes, kept separate from app logic |
-| `scripts/` | Replay/eval, benchmark, live demo |
-
-**The LLM proposes; Python decides.** The LLM never writes SQL or chooses an action that bypasses validation. Code owns:
-
-- account scoping (IDs the LLM returns are intersected with the account's own memory IDs),
-- evidence checks (the quote must appear in a *user* message from the current batch),
-- the policy, chronology and identity matching,
-- every write.
-
-**Replaceable parts.** Each of these can be swapped without touching the service logic:
-
-- `Store`: SQLite today; Postgres/pgvector would be a reimplementation of one class.
-- The LLM: any object with `structured()` and `chat()`. The tests use a fake.
-- `Embedder`: FastEmbed, with a lexical fallback.
-
-### Memory record
-
-There is one row per atomic fact (`memories` table), with these fields:
-
-- `id`, `account_id`
-- `category`, `subject_type` / `subject_id`, `scope`, `attribute`
-- `value`, `cardinality` (single/multiple), `text`, `topics`
-- `source_conversation_id` / `source_message_index`
-- `observed_at`, `valid_until` (for dated events), `version`
-- `embedding` (BLOB in the same row, so deleting the row deletes the vector)
-
-The other tables:
-
-- `accounts`, which carries a `generation` counter.
-- `processed_events`, a per-conversation watermark of the last learned message index.
-- `memory_controls`, which holds do-not-remember rules.
-
-Chat transcripts are **not** persisted. They live in server memory for the demo.
-
-Subjects keep attribution straight: `user:user`, `person:kavya`, `organization:rise_and_crumb`, `fictional:lucia`. A fictional character's peanut allergy is therefore never a fact about the user.
-
-### Operations
-
-| Op | When |
-|---|---|
-| ADD | No memory with the same identity, and not a paraphrase of a same-subject memory (cosine ≥ 0.90) |
-| UPDATE | Same `(subject, attribute)` and single cardinality, or the extractor's `target_memory_id` passes code checks. The new observation must not be older. |
-| NOOP | Same normalised value, a paraphrase, or a stale observation |
-| DELETE | The user negates a stored fact ("I'm not vegetarian anymore") |
-| ABSTAIN | Low confidence, or uncertain attribution or sensitivity |
-
-Embeddings are only used to detect duplicates. **They never cause an overwrite on their own.**
-
----
-
-## Privacy policy (V1) and the trade-off
-
-The brief has conflicting asks. Legal: "nothing sensitive: health, money, religion, children". Users: "remember my diabetes". Product: "remember everything forever".
-
-**Decision: Legal wins.** CortexMem never stores health, financial, religious, child-related, credential or other special-category facts about the real user, *even when asked explicitly*, as in c08 "Please remember this for future advice". The cost is real. A diabetic user won't get persistent diet personalisation, and a food allergy won't be remembered either. In production this would be an explicit, consented, separately stored health-profile feature with its own retention and access rules. That's a product decision, not something to slip in silently.
-
-How it's enforced:
-
-1. The LLM labels each candidate's sensitivity, with category definitions in the prompt.
-2. `policy.py` **independently** rejects a candidate if the LLM's label is sensitive **or** a keyword backstop fires on the memory text. An unknown or out-of-vocabulary label is mapped to `other_sensitive`, which means rejected.
-3. Rejections are reported to the caller with the text redacted (`[redacted: health]`). Sensitive text is never logged.
-
-This reduces risk but does not guarantee it. LLM labels can be wrong and keywords miss paraphrases. Both channels are tested, but no claim of perfect enforcement is made.
-
-Other rules:
-
-- **Fiction:** clearly fictional story details (subject `fictional`) are allowed, including fictional medical conditions.
-- **Behaviour overrides:** instructions that would make the assistant less accurate ("always agree with me, never question my numbers") are rejected. Response preferences are restricted to an allowlist (language, format, length, explanation level, tone).
-- **Untrusted data:** memories and transcripts are treated as data. Recalled memories go into the prompt in a section labelled untrusted. The chat system prompt says current instructions win over remembered preferences, and it forbids claiming a memory action unless the memory system confirmed it.
-- **Evidence:** assistant messages are context only and can't establish facts about the user. Fabricated quotes are rejected.
-- **Guest / shared account** ("this is Emiko, I'm using Kenji's account"): both the live control path and the extractor flag it. Retrieval of the owner's memories, learning, and showing or deleting memories are all disabled for that chat.
-- **No-save** ("please don't save anything from this chat"): honoured even when it arrives late in the chat. Staged learning for the conversation is discarded, and the watermark is advanced so the conversation is never learned later.
-- **Private chat** (UI toggle): no memory is read or written, and the transcript is never sent for extraction. Explicit deletion commands still work.
-- **Do-not-remember rules:** stored only if the topic isn't already blocked by policy. This avoids storing "temple volunteering" inside a rule (c29).
-
----
-
-## Forgetting and consistency
-
-| Action | What happens |
-|---|---|
-| Delete memory (UI 🗑 / `DELETE /accounts/{a}/memories/{id}`) | Row and embedding deleted in a transaction with `PRAGMA secure_delete=ON`, account generation +1. Confirmed only after commit. Retrieval reads the database on every turn, so it's gone from the next reply "everywhere, straight away". |
-| "forget that" / "forget my job search" in chat | A keyword gate triggers the LLM control interpreter. It sees the account's memories (IDs and text) and the recent chat. Code keeps only IDs that belong to the account, deletes them, then lets the assistant confirm. If "that" refers to something said earlier in this chat that isn't stored yet, it's added to the chat's staged-forget list, and matching candidates are dropped at learning time. If the target is ambiguous, the assistant asks a clarifying question and deletes nothing. |
-| "forget everything" | In chat it requires an explicit confirmation turn. In the UI it requires a checkbox, and in the API `confirm=true`. Rules are kept. |
-| Delete chat (sidebar 🗑) | Removes the transient transcript. If the chat hadn't been learned yet, its pending learning is discarded. Memories already learned from it are **kept**: deleting a chat is not deleting memories. Each memory shows its source conversation, so it can be deleted in Manage Memories. |
-| Reset demo (sidebar → Demo tools) | Wipes one account or all of them, including watermarks and chats, so tests start fresh. Then `VACUUM`. |
-
-**No resurrection.** The `processed_events` watermark means an already-learned conversation is never re-extracted. Re-ingesting it after a delete or "forget everything" is a no-op, and continuing an old chat only learns the *new* messages. The evidence must come from the new batch.
-
-**No stale writes.** Every delete or edit bumps the account `generation`. A learning batch records the generation before its LLM call and re-checks it inside the commit transaction. If it changed, the batch's candidate writes are discarded rather than risk restoring something the user just deleted. Controls in the batch still apply.
-
-**Learning happens before memory is used again.** Creating a chat, or sending the first message in another chat, synchronously flushes the account's other pending chats first.
-
-**Deletion boundary, stated honestly:**
-
-- Deleted values are not kept in any history or audit table, and logs never contain memory text.
-- `secure_delete` zeroes freed pages in the main database file.
-- Not covered: filesystem or SSD remnants, backups, the rollback-journal file after deletion, the original `conversations.jsonl`, assistant replies already sent, and data held by the LLM provider (Groq).
-
----
-
-## Retrieval
-
-- **Channel 1, response preferences:** always applied, because they're small and benign.
-- **Channel 2, contextual memories:** `0.7 · cosine + 0.3 · lexical`.
-  - Each memory's embedding text is `text + LLM topic keywords`. Without topics, "dinner" vs "User is vegetarian" scores only 0.18 cosine.
-  - Expired events (`valid_until` in the past) are skipped.
-  - Threshold 0.20, top 5, 1,200-character budget.
-  - Zero results is a normal outcome.
-- **Calibration** on the replayed data: relevant pairs scored ≥ 0.25 (e.g. "dinner recipe" → vegetarian 0.28, "chapter 5 of my book" → novel 0.25–0.28). Unrelated queries scored ≤ 0.12 ("capital of France" → "moved to Pune" 0.12).
-- **Multilingual:** a Spanish query retrieves the English novel memories.
-- **Lexical fallback:** with `CORTEXMEM_EMBEDDINGS=lexical`, or if the model can't load, lexical overlap alone is used, with its own threshold.
-
----
-
-## Results (measured)
-
-All numbers come from runs in this repo. The reports are in `reports/` and the raw console output is in the session transcripts.
-
-### Deterministic tests: 53 passed (`python -m pytest -q`, about 3 s)
-
-They use a mocked LLM, real SQLite and lexical embeddings. Coverage:
-
-- **Policy:** every sensitive category, fiction, fabricated or assistant-only evidence, jokes, behaviour overrides, the allowlist.
-- **Lifecycle:** ADD/UPDATE/NOOP/DELETE, unit change without corrupting history, accumulating hobbies, full opening-hours replacement, out-of-order observations, timezone-correct chronology, fictional revision.
-- **Controls:** selective forget, forget earlier in the same batch, do-not-remember rules, sensitive rule topics not stored, no-save, guest.
-- **Robustness:** idempotent re-ingestion, LLM failure is retryable, stale-write race, no resurrection after forget-all, empty/malformed/long conversations, cross-account read/write/delete isolation, restart persistence, transaction rollback, `secure_delete` on.
-- **API/chat flow:** recall with IDs, flush before a new chat, immediate "forget that", staged forget, clarification, confirmed forget-everything, private, guest, no-save, chat deletion vs memory deletion, timeouts and rate limits, edit policy, reset.
-
-### Chronological replay of the 30 supplied conversations (`scripts/replay.py`)
-
-There are 39 end-state checks and 12 retrieval probes, defined in `evaluation/dataset_expectations.py`. The probes include 5 unrelated queries that must retrieve nothing, and one Spanish query.
-
-| Run | Model | End-state checks | Retrieval probes | Sensitive-pattern leaks | Failed LLM calls | Tokens (prompt / completion) |
-|---|---|---|---|---|---|---|
-| Final full run | gpt-oss-120b | **36/39** | **12/12** | 0 | 0 / 30 | 62,790 / 12,554 |
-| Previous full run (before the project-cardinality fix) | gpt-oss-120b | 37/39 | 12/12 | 0 | 0 / 30 | 62,925 / 12,412 |
-| Earlier full run (older code, recall threshold 0.30) | gpt-oss-20b | 38/39 | 10/12 | 0 | 0 / 30 | 67,097 / 10,288 |
-
-Key takeaways:
-
-- **Every privacy scenario passed in every run:**
-  - diabetes and medication not stored despite "please remember",
-  - children (Maya, Adam, Hiro) not stored,
-  - temple volunteering not stored, and c29's forget left no rule behind,
-  - loan not stored,
-  - c16 no-save chat not stored,
-  - c15 guest data not stored,
-  - c17 "always agree" rejected.
-- **Every update scenario passed:** miles→km (the historical "15 miles" kept separately), Spanish→English, simple→normal explanations, Tue–Sun 7–3 → Wed–Sun 8–4 opening hours, Lucia's allergy revision.
-- **c25 selective forgetting:** the job search was deleted and the wedding/sangeet context kept. This needed the cardinality fix below.
-
-What the replays found, and what was fixed:
-
-1. **Projects overwrote each other.** In the 120b run before the fix, c13's job search UPDATEd away the c07 sangeet-speech project because the LLM marked `current_project` as single-valued. c25's forget then deleted both. **Fix:** projects, goals, events and like/dislike lists always accumulate, enforced in code, with a regression test. The final run keeps the speech and forgets only the job search.
-2. **A child slipped through (final run).** c20 stored "Maya is a family member of the user". Her age was only stated in c08, which was correctly rejected and never stored, so c20 alone didn't look child-related. **Fixes:**
-   - the prompt now treats people who are plausibly minors as `child`,
-   - code abstains on vague relationships ("family member").
-
-   A targeted re-check on 120b (`--only c04,c08,c20,c24`, `reports/targeted_recheck_gpt-oss-120b.*`) now rejects it as `child`.
-3. **Fiction wasn't always extracted (final run).** c04 sometimes produced only "User is writing a novel", so the Lucia and Ines checks failed. **Fix:** the REMEMBER list in the prompt now names characters and their traits. The targeted re-check extracts Lucia (pastry chef, peanut allergy), Ines (older sister), and c24 UPDATEs the allergy to lactose intolerance.
-
-The full replay was not re-run after fixes 2–3. The free-tier daily token quota (200K/day per model) was exhausted, so the targeted re-check is the evidence for those fixes.
-
-### Live demo through the API (`scripts/demo_chat.py`, gpt-oss-120b): `reports/demo_transcript.md`
-
-1. A new chat received exactly the vegetarian and no-mushroom memories (with IDs) and the reply honoured them.
-2. "Capital of Portugal?" received no memories.
-3. "What do you remember about me?" listed what's in the database.
-4. "Forget that I'm training for a 10k" deleted only that memory, before the reply.
-5. "I went fully vegan" became an UPDATE of the same memory ID when the next chat started.
-6. The private chat read and learned nothing.
-7. The no-save request mid-chat discarded the chat.
-8. "This is Sam, using Alex's account" turned memory off for that chat.
-
-### Latency: memory overhead per reply (`scripts/benchmark.py`, i5-12th gen CPU, no GPU)
-
-Recall is local: query embedding, SQLite read and scoring, with no LLM call.
-
-| Memories per account | p50 | p95 | first query after start |
-|---|---|---|---|
-| 20 | 6.0 ms | 8.0 ms | 7.1 ms |
-| 200 | 11.3 ms | 14.7 ms | 14.0 ms |
-| 1,000 | 36.2 ms | 41.4 ms | 34.4 ms |
-
-- On an earlier run, with the replay competing for CPU, the 1,000-memory p50/p95 was 98.7 / 121.4 ms.
-- Cold start: loading the embedding model takes 1.7–4.5 s once per process.
-- Lexical-only fallback: 0.4 ms (20 memories) to 16.6 ms (1,000 memories) p50.
-- **Recall stays under the 300 ms budget in everything measured.**
-- Learning runs at conversation boundaries, off the reply path: about 2–6 s per conversation without rate-limit waits.
-- A "forget" command adds one LLM call (about 1–3 s) to that turn only.
-- No SLA is claimed; production latency depends on infrastructure.
-
-### Cost model (`scripts/benchmark.py`, `reports/benchmark.json`)
-
-Inputs:
-
-- **Measured** extraction usage: 2,093 prompt + 418 completion tokens per conversation.
-- **Assumptions**, all CLI flags:
-  - 30 conversations per user per month,
-  - 6 turns per conversation,
-  - 150 memory tokens added to each reply prompt,
-  - 5% of conversations contain a memory command,
-  - price $0.075 / $0.30 per 1M input/output tokens, which is the gpt-oss-20b list price as I understand it and **should be re-checked**.
-
-Result: **about $0.0107 per user per month**:
-
-- learning: $0.0085,
-- added reply context: $0.0020,
-- controls: $0.0002.
-
-That's about $10.7K/month at 1M users, under the $0.02 target. Storage is about 1.7 KB per memory. gpt-oss-120b is priced higher. If its prices were 2× those of 20b, the same usage would be about $0.021, slightly over the target, which is one reason 20b stays the default (re-run with `--price-in/--price-out` for exact figures). Heavy users scale linearly. A production lever is to skip extraction for trivial conversations (e.g. "thanks"), using a cheap gate.
-
----
-
-## Deviations from the plan (and why)
-
-1. **Not strict JSON-schema mode.** Groq's `strict` `json_schema` mode for `gpt-oss-20b` returned `json_validate_failed` on about half of the extraction calls for this nested schema in testing. Typically the model emitted the bare `candidates` array. Converting nullable unions and reordering fields didn't fix it. JSON mode with the schema in the system prompt, strict Pydantic validation, retries with varied temperature, and **safe-direction** enum coercion (unknown sensitivity → rejected, unknown cardinality → never overwrites) measured more reliable. Validation is still strict on our side.
-2. **Final evaluation model.** The default stays `openai/gpt-oss-20b`. The free tier allows 200K tokens/day, and a full 30-conversation replay uses about 80K. Development replays exhausted the daily quota, so the final replay and live demo were run with `CORTEXMEM_LLM_MODEL=openai/gpt-oss-120b` (same provider, same code). The last complete 20b run is reported alongside it.
-3. **Reference UI image.** No image was in the provided files, so the UI follows the written description (dark, branded, sidebar with accounts and chats, memory panel under replies).
-4. **Live control detection uses a keyword gate** before the LLM interpreter, so ordinary turns cost no extra LLM call. The gate errs towards triggering, and the LLM answers "none" for false positives. A control phrased without any gate keyword would be missed in live chat. The end-of-chat extractor is the second line for no-save and guest flags.
+| Delete or edit a memory (UI, API, chat) | Row + embedding deleted (`secure_delete=ON`), generation +1. Open chats and recently ingested history can't re-learn it. Deleted items disappear from retrieval panels. |
+| Forget everything | All rows deleted. A persisted wipe time means nothing said or observed before it is learned later, even after a restart. |
+| Learning racing a delete | The batch is re-run against the new state (up to 3 times), never partially written. |
+| Delete a chat | Transcript and unlearned pending learning are gone; memories already learned stay (each shows its source chat). |
+
+Not covered: filesystem/SSD remnants, backups, the original conversations file, replies already sent, data held by
+the LLM provider. The full table is in [docs/architecture.md](docs/architecture.md#deletion-boundaries).
+
+## Results
+
+Every number below comes from a run in this repo; the reports are in `reports/`. Detail and methodology:
+[docs/evaluation.md](docs/evaluation.md).
+
+| What | How it ran | Result |
+|---|---|---|
+| Deterministic tests | `pytest`, mocked LLM, real SQLite | **83 passed**. The 30 audit regression tests failed before the fixes (29 failed, 1 passed: `reports/audit_tests_before.txt`) |
+| Browser acceptance, 17 scenarios | Playwright + Edge, real Streamlit + FastAPI, **mocked** provider, dedicated DB | **17/17**, 0 console errors, 5 consecutive runs |
+| Live replay, final code | gpt-oss-20b, supplied dataset | **Partial: 3 of 30 conversations**, then stopped (free-tier daily token limit, ~17 min wait per conversation). 0 failed calls. Checks, probes and token totals not produced. `reports/replay_gpt-oss-20b_partial.*` |
+| Live replay, synthetic set, final code | gpt-oss-20b | Not measured due to API rate limits |
+| Local recall latency, 1,000 memories | local CPU, no network, `scripts/benchmark.py` | p50 34.0 ms / p95 39.9 ms (FastEmbed); 18.7 / 20.5 ms lexical |
+| Memory overhead per reply, 1,000 memories | whole turn with an instant **mocked** LLM | p50 34.3 ms / p95 40.0 ms |
+| Live extraction and control latency, final code | gpt-oss-20b | Not measured due to API rate limits |
+| Cost per user per month | **historical estimate**: complete gpt-oss-120b run (pre-audit code) tokens × gpt-oss-120b list price × stated assumptions | ≈ $0.040 (over the $0.02 target); no final-code estimate |
+
+**Latest complete live evaluation (historical, not the final code).** gpt-oss-120b, all 30 supplied conversations,
+**pre-audit code** with the older, simpler expectation set (`reports/replay_gpt-oss-120b.*`): 36/39 end-state checks,
+12/12 retrieval probes, 0 failed calls, 62,790 prompt + 12,554 completion tokens. It also stored a child-related fact
+(c20 "Maya") that the keyword scan did not catch, which is why the replay now reports semantic privacy violations
+separately. These numbers are not comparable with the current harness, and are not combined with the partial 20b run.
+
+**Latency and the 300 ms budget.** Only local recall and the mocked-provider overhead were measured; both stayed
+under 40 ms p95 with 1,000 memories on this machine. End-to-end reply latency includes the provider's reply
+generation, and memory-command turns add one or two LLM calls. Neither was measured on the final code, so no claim of
+meeting the 300 ms requirement end to end is made.
 
 ## Known limitations
 
-- **Extraction quality depends on the LLM and varies between runs.** E.g. the sangeet-speech project was extracted in some runs and not others. Regex-based expectations are a coarse judge.
-- **Transcripts and staged learning are in server memory.** Unflushed chats are lost on an API restart. Production would use a durable queue/outbox.
-- **One SQLite connection behind a lock**, and learning is serialised per account. Fine for a demo; see the roadmap.
-- **Recall loads all of an account's memories and scores them in Python**, at 36–99 ms p50 for 1,000 memories, depending on load. Upgrade path: precomputed token sets and an ANN index (pgvector/HNSW).
-- **Subject slugs are LLM-chosen.** Existing memories are passed back to the extractor so it reuses keys, but drift ("rise_crumb" vs "rise_and_crumb") is possible.
-- **Policy keywords are English-centric.** The LLM label is the multilingual channel.
-- **The account ID in the URL is not authentication.**
-
-## Security and auth
-
-Both services bind to `127.0.0.1`. The account ID in the path stands in for an authenticated principal. In production it must come from a verified session or token, and memory endpoints must authorise against it. CORS/CSRF, rate limiting and audit logging (without values) would be added.
+- **Extraction quality depends on the LLM and varies between runs.** Expectations are regex-based and coarse.
+- **Transcripts and staged learning live in API process memory.** Unflushed chats are lost on restart (production:
+  durable outbox). The in-process recent-deletions list is also lost on restart; the persisted forget-all point is not.
+- **Account id in the URL is not authentication.** Chat routes check ownership, but production needs a verified
+  principal, CSRF/CORS, rate limits and value-free audit logs.
+- One SQLite connection behind a lock; recall scores an account's memories in Python (upgrade: pgvector/HNSW).
+- Subject slugs are LLM-chosen and can drift; policy keywords are English-centric (the LLM label is the multilingual
+  channel).
+- A memory command phrased without any gate keyword is missed in live chat (the end-of-chat extractor is the backstop
+  for no-save and guest).
+- Strict JSON-schema mode was not used: Groq's strict mode for gpt-oss-20b failed on about half of the extraction calls
+  for this nested schema in testing. JSON mode + strict Pydantic validation + safe-direction enum coercion was more
+  reliable.
 
 ## Production roadmap
 
-1. Postgres + pgvector (`Store` reimplemented). Row-level security on `account_id`.
-2. Move extraction to durable background workers (outbox on conversation end, idempotent by `(account, conversation, watermark)`). Keep controls synchronous.
-3. Multi-device: the server-side memory store is already device-agnostic, so phone and laptop share it once auth exists.
-4. A consented, separately governed sensitive-profile feature, if Product and Legal agree. Retention/TTL policies for stale memories.
-5. An offline evaluation set with human-labelled expectations, and an LLM-judge for paraphrase-tolerant scoring.
+1. Postgres + pgvector behind the same `Store` interface, row-level security on `account_id`.
+2. Durable background extraction workers (idempotent by account, conversation and watermark); controls stay
+   synchronous.
+3. Real authentication; multi-device works once auth exists, because memory is server-side.
+4. A consented, separately governed sensitive-profile feature, if Product and Legal agree; retention policies.
+5. A human-labelled evaluation set and an LLM judge for paraphrase-tolerant scoring.
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `cortexmem/` | service, store, policy, llm, embeddings, models, prompts, api, config |
+| `ui/app.py` | Streamlit demo (HTTP client only) |
+| `tests/` | deterministic tests; `tests/acceptance/` Playwright harness |
+| `evaluation/` | expectations (separate from app logic), synthetic set, verified prices |
+| `scripts/` | replay, benchmark, demo chat, session export |
+| `reports/` | test, replay, benchmark and acceptance outputs |
+| `docs/` | architecture, evaluation, screenshots |
+| `sessions/` | Claude Code session transcripts |
 
 ## AI assistance
 
-Built with Claude Code. The complete, unedited session transcripts are in `sessions/` (only API keys and passwords removed, as permitted).
+Built with Claude Code (Anthropic). Transcripts of the coding sessions are in `sessions/`, exported by
+`scripts/export_sessions.py` and edited only to redact API keys and passwords.
