@@ -43,15 +43,34 @@ def api(method: str, path: str, timeout: float = 120, **kw):
     return r.json()
 
 
+ss = st.session_state
+ss.setdefault("carry", [])  # notices raised just before a rerun, shown on the next run
+NOTICES = st.container()  # top of the main area; filled at any point of the run
+_this_run = []
+for _kind, _msg in ss.carry:
+    getattr(NOTICES, _kind)(_msg)
+ss.carry = []
+
+
+def notify(kind: str, msg: str):
+    getattr(NOTICES, kind)(msg)
+    _this_run.append((kind, msg))
+
+
+def rerun():
+    """rerun() that keeps this run's warnings/errors visible (otherwise they vanish with the rerun)."""
+    ss.carry = list(_this_run)
+    st.rerun()
+
+
 def safe(fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except ApiError as e:
-        st.error(str(e))
+        notify("error", str(e))
         return None
 
 
-ss = st.session_state
 ss.setdefault("account", None)
 ss.setdefault("chat_id", None)
 ss.setdefault("page", "Chat")
@@ -94,14 +113,16 @@ with st.sidebar:
         if choice != ss.account:
             end_current_chat()
             ss.account, ss.chat_id = choice, None
-            st.rerun()
+            rerun()
     with st.popover("➕ New user", use_container_width=True):
         new_id = st.text_input("User id (letters, digits, - _)", key="new_user")
-        if st.button("Create user", disabled=not new_id):
-            if safe(api, "POST", "/accounts", json={"id": new_id.strip()}):
+        if st.button("Create user"):  # not disabled: a click right after typing must not be lost
+            if not new_id.strip():
+                notify("warning", "Enter a user id first.")
+            elif safe(api, "POST", "/accounts", json={"id": new_id.strip()}):
                 end_current_chat()
                 ss.account, ss.chat_id = new_id.strip(), None
-                st.rerun()
+                rerun()
     if not ss.account:
         st.info("Create a user to start.")
         st.stop()
@@ -115,14 +136,14 @@ with st.sidebar:
         if c:
             ss.chat_id, ss.page = c["id"], "Chat"
             for w in c.get("flush_warnings", []):
-                st.warning(w)
-            st.rerun()
+                notify("warning", w)
+            rerun()
 
     page = st.radio("View", ["Chat", "Manage Memories"], index=["Chat", "Manage Memories"].index(ss.page),
                     horizontal=True, label_visibility="collapsed")
     if page != ss.page:
         ss.page = page
-        st.rerun()
+        rerun()
 
     st.markdown('<div class="cm-muted">Chats (this session)</div>', unsafe_allow_html=True)
     chats = safe(api, "GET", f"/accounts/{ss.account}/chats") or []
@@ -134,7 +155,7 @@ with st.sidebar:
         if cols[0].button(label, key=f"open_{c['id']}", use_container_width=True,
                           type="secondary" if c["id"] != ss.chat_id else "primary"):
             open_chat(c["id"])
-            st.rerun()
+            rerun()
         if cols[1].button("🗑", key=f"del_{c['id']}", help="Delete chat transcript (does not delete memories)"):
             r = safe(api, "DELETE", f"/accounts/{ss.account}/chats/{c['id']}")
             if r:
@@ -143,7 +164,7 @@ with st.sidebar:
                                               " Memories already learned from it are kept (manage them separately).")
                 if ss.chat_id == c["id"]:
                     ss.chat_id = None
-                st.rerun()
+                rerun()
 
     st.divider()
     with st.expander("Demo tools"):
@@ -152,11 +173,11 @@ with st.sidebar:
             if st.button(f"Reset '{ss.account}'"):
                 safe(api, "POST", "/reset", json={"account_id": ss.account})
                 ss.chat_id = None
-                st.rerun()
+                rerun()
             if st.button("Reset ALL accounts"):
                 safe(api, "POST", "/reset", json={})
                 ss.account = ss.chat_id = None
-                st.rerun()
+                rerun()
 
 if ss.flash:
     st.toast(ss.flash)
@@ -185,7 +206,7 @@ def memory_panel(retrieved: dict, key: str, live_ids: set):
                 if cols[1].button("🗑", key=f"pd_{key}_{m['id']}", help="Delete this memory everywhere"):
                     if safe(api, "DELETE", f"/accounts/{ss.account}/memories/{m['id']}"):
                         ss.flash = "Memory deleted."
-                        st.rerun()
+                        rerun()
 
 
 # --------------------------------------------------------------------------- chat page
@@ -196,9 +217,15 @@ def chat_page():
                     "used in later chats for the same user. Say <i>“forget that”</i> or <i>“what do you remember about "
                     "me?”</i> any time.</div>", unsafe_allow_html=True)
         return
-    chat = safe(api, "GET", f"/accounts/{ss.account}/chats/{ss.chat_id}")
-    if chat is None:
+    try:
+        chat = api("GET", f"/accounts/{ss.account}/chats/{ss.chat_id}")
+    except ApiError as e:
         ss.chat_id = None
+        if str(e).startswith("404"):  # chats live only in the API process (e.g. it restarted)
+            st.info("That chat is no longer available (chat transcripts are kept only while the API runs). "
+                    "Start a new chat; your memories are unaffected.")
+        else:
+            notify("error", str(e))
         return
     pills = ""
     if chat["private"]:
@@ -228,8 +255,8 @@ def chat_page():
         if r:
             per_chat[r["chat"]["message_count"] - 1] = r["retrieved"]
             for w in r.get("warnings", []):
-                st.warning(w)
-        st.rerun()
+                notify("warning", w)
+        rerun()
 
 
 # --------------------------------------------------------------------------- manage memories page
@@ -249,7 +276,7 @@ def manage_page():
             with st.spinner("Learning…"):
                 for c in pending:
                     safe(api, "POST", f"/accounts/{ss.account}/chats/{c['id']}/end")
-            st.rerun()
+            rerun()
     mems = safe(api, "GET", f"/accounts/{ss.account}/memories")
     if mems is None:
         return
@@ -269,14 +296,14 @@ def manage_page():
                 if cols[2].button("🗑", key=f"md_{m['id']}", help="Delete"):
                     if safe(api, "DELETE", f"/accounts/{ss.account}/memories/{m['id']}"):
                         ss.flash = "Memory deleted."
-                        st.rerun()
+                        rerun()
                 if editing:
                     t = st.text_input("Text", m["text"], key=f"t_{m['id']}")
                     v = st.text_input("Value", m["value"], key=f"v_{m['id']}")
                     if st.button("Save correction", key=f"s_{m['id']}"):
                         if safe(api, "PATCH", f"/accounts/{ss.account}/memories/{m['id']}", json={"text": t, "value": v}):
                             ss.flash = "Memory updated."
-                            st.rerun()
+                            rerun()
 
     rules = safe(api, "GET", f"/accounts/{ss.account}/rules") or []
     if rules:
@@ -286,7 +313,7 @@ def manage_page():
             cols[0].markdown(f"Never store: **{r['topic']}**")
             if cols[1].button("🗑", key=f"rd_{r['id']}"):
                 safe(api, "DELETE", f"/accounts/{ss.account}/rules/{r['id']}")
-                st.rerun()
+                rerun()
 
     st.divider()
     with st.expander("⚠️ Forget everything"):
@@ -296,7 +323,7 @@ def manage_page():
             r = safe(api, "POST", f"/accounts/{ss.account}/memories/forget-all", json={"confirm": True})
             if r:
                 ss.flash = f"Deleted {r['deleted']} memories."
-                st.rerun()
+                rerun()
 
 
 if ss.page == "Chat":
