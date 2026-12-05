@@ -72,6 +72,7 @@ def main():
     ap.add_argument("--data", type=Path, default=None)
     ap.add_argument("--db", default=str(ROOT / "data" / "replay.db"))
     ap.add_argument("--keep-db", action="store_true")
+    ap.add_argument("--only", default="", help="comma-separated conversation ids (targeted re-check)")
     ap.add_argument("--out", type=Path, default=ROOT / "reports" / f"replay_{config.LLM_MODEL.split('/')[-1]}.json")
     a = ap.parse_args()
     if not a.keep_db:
@@ -79,6 +80,8 @@ def main():
             Path(a.db + suffix).unlink(missing_ok=True)
 
     convs = load(a.data or default_data())
+    if a.only:
+        convs = [c for c in convs if c["conversation_id"] in a.only.split(",")]
     svc = build_service(a.db)
     log, lat = [], []
     for conv in convs:

@@ -198,3 +198,27 @@ def test_long_conversation_processed_in_windows(svc, llm):
     c = conv("long", "u1", *[f"message {i}" for i in range(50)])  # 100 messages -> 3 windows of 40
     rep = svc.ingest_conversation(c)
     assert rep["status"] == "ok" and len([x for x in llm.calls if x[0] == "memory_analysis"]) == 3
+
+
+def test_projects_accumulate_even_if_llm_says_single(svc, llm):
+    """Regression from the replay: forgetting the job search must not lose the speech project."""
+    llm.analyses += [analysis([cand("User is writing the sangeet speech", "current_project", "sangeet speech",
+                                    quote="sangeet speech", category="project", cardinality="single")]),
+                     analysis([cand("User is job hunting", "current_project", "job search", quote="new job",
+                                    category="project", cardinality="single")])]
+    svc.ingest_conversation(conv("c07", "u1", "I'm doing the sangeet speech"))
+    svc.ingest_conversation(conv("c13", "u1", "I'm looking for a new job", started_at="2026-10-18T00:00:00+00:00"))
+    job = next(m for m in svc.list_memories("u1") if "job" in m["text"])
+    llm.analyses.append(analysis(controls=[ctl("forget", [job["id"]], target="job search")]))
+    svc.ingest_conversation(conv("c25", "u1", "forget what I told you about my job search"))
+    assert texts(svc) == ["User is writing the sangeet speech"]
+
+
+def test_chronology_compares_instants_not_strings(svc, llm):
+    # 2026-11-01T23:30-05:00 and 2026-11-02T10:00+05:30 are the same instant (04:30Z); as strings the second
+    # looks newer and the old string compare would have discarded the later-ingested update as "stale"
+    llm.analyses += [analysis([cand("User lives in Pune", "home_city", "Pune", quote="Pune")]),
+                     analysis([cand("User lives in Austin", "home_city", "Austin", quote="Austin")])]
+    svc.ingest_conversation(conv("a", "u1", "I live in Pune", started_at="2026-11-02T10:00:00+05:30"))
+    rep = svc.ingest_conversation(conv("b", "u1", "I moved to Austin", started_at="2026-11-01T23:30:00-05:00"))
+    assert rep["ops"][0]["op"] == "UPDATE" and texts(svc) == ["User lives in Austin"]

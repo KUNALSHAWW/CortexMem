@@ -70,3 +70,11 @@ def test_evidence_must_be_in_new_batch():
 def test_edit_policy():
     assert policy.edit_violation("User takes metformin") is not None
     assert policy.edit_violation("User prefers metric units") is None
+
+
+def test_vague_family_relation_abstains():
+    """Replay finding: c20 'Maya is a picky eater' (age only stated in a rejected earlier chat)."""
+    msgs = [{"role": "user", "content": "Family of three. Maya is a picky eater."}]
+    c = cand("Maya is a family member of the user", "relationship_to_user", "family member", quote="Maya is a picky eater",
+             subject_type="person", subject_id="maya", category="relationship")
+    assert decide(c, msgs) == "abstain"

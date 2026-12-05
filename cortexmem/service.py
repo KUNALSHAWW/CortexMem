@@ -36,6 +36,11 @@ CONTROL_GATE = re.compile(
     r"what do you (remember|know|recall)|what have you (saved|stored|remembered)|\bmemor(y|ies)\b|"
     r"\baccount\b|\bolvida\w*|\bborra\w*|no guardes|qu[eé] recuerdas|\boublie\w*|\bvergiss\w*)",
     re.IGNORECASE)
+# Accumulating kinds, enforced in code whatever the LLM says: a new project/exam/dislike never replaces an old one
+# (replay bug: a job search "UPDATE"d away the sangeet-speech project, then forgetting the job search lost both).
+MULTI_CATEGORIES = {"event", "project"}
+MULTI_ATTRIBUTES = {"event", "deadline", "current_project", "project", "goal", "hobby", "interest",
+                    "food_dislike", "food_like", "dislike", "like"}
 DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}")
 CONFIRM_ALL = re.compile(r"^\s*(yes|yep|confirm|sure|y)\b.*(forget|delete|everything|all)?", re.IGNORECASE)
 
@@ -50,6 +55,15 @@ def slug(s: str) -> str:
 
 def embed_text(f: dict) -> str:
     return f"{f['text']}. Topics: {', '.join(f['topics'])}"
+
+
+def ts(s: str) -> datetime:
+    """Parse ISO timestamps with any offset (naive = UTC) so chronology compares instants, not strings."""
+    try:
+        d = datetime.fromisoformat(s)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def is_expired(m: dict, now: datetime) -> bool:
@@ -213,8 +227,7 @@ class MemoryService:
         subject_id = "user" if c.subject_type == "user" else slug(c.subject_id)
         return {"category": c.category, "subject_type": c.subject_type, "subject_id": subject_id,
                 "scope": slug(c.scope), "attribute": slug(c.attribute), "value": c.value.strip()[:300],
-                # dated events and deadlines accumulate; a new exam never overwrites an old one
-                "cardinality": "multiple" if c.category == "event" or slug(c.attribute) in ("event", "deadline")
+                "cardinality": "multiple" if c.category in MULTI_CATEGORIES or slug(c.attribute) in MULTI_ATTRIBUTES
                 else c.cardinality, "text": c.text.strip()[:300],
                 "topics": [slug(t) for t in c.topics][:8], "source_conversation_id": conversation_id,
                 "source_message_index": c.evidence_message_index, "observed_at": observed_at,
@@ -251,7 +264,7 @@ class MemoryService:
         if match is None and f["cardinality"] == "single" and scoped:
             match = scoped[0]
         if match is not None:
-            if f["observed_at"] < match["observed_at"]:
+            if ts(f["observed_at"]) < ts(match["observed_at"]):
                 return ("NOOP", match["id"], f, emb)  # older observation never overwrites a newer one
             match.update(f, _embedding=emb)
             return ("UPDATE", match["id"], f, emb)

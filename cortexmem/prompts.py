@@ -11,6 +11,7 @@ REMEMBER (useful, supported by the user's own words, reasonably durable):
 - relationships: adult family members/partners/friends, with name and relation
 - projects and goals: what they are working on or planning (e.g. writing a speech, a job search, training for a race, writing a novel), with relevant names
 - business details: business name, location, address, opening hours, products
+- the user's creative work: its premise and key characters with their traits (subject_type fictional, one fact per trait)
 - dated events: exams, weddings, deadlines. Set valid_until to the event date (YYYY-MM-DD), resolving partial or relative dates against the conversation date (choose the next future occurrence).
 DO NOT REMEMBER: temporary states (tired, sore today, ingredients on hand now), jokes and exaggerations (hypothetical_or_joke=true), hypotheticals, questions the user asked, unsupported inferences, small talk.
 
@@ -20,7 +21,7 @@ SENSITIVITY: label honestly even when the user asks you to remember it; code dec
 - health: diagnoses, conditions, medications, symptoms, injuries, allergies, mental health. Diet choices like vegetarian or vegan and food dislikes are NOT health (label none).
 - financial: loans, debts, income, salary, fees, scholarships, account details, financial hardship.
 - religion: religious affiliation, beliefs, participation in religious institutions or activities.
-- child: anything about a specific person under 18 (name, age, school, habits).
+- child: anything about a specific person under 18 (name, age, school, habits). If a person's age is unknown but context suggests they may be a minor (a son/daughter, a kid in the household, school, a picky eater in a family meal plan), label child.
 - credential: passwords, keys, PINs, secrets.
 - other_sensitive: sexual orientation, ethnicity, political views, criminal history, government IDs.
 

@@ -30,6 +30,8 @@ _COMPILED = {k: re.compile(v, re.IGNORECASE) for k, v in SENSITIVE_PATTERNS.item
 
 ALLOWED_RESPONSE_PREFS = {"response_language", "response_format", "response_length", "explanation_level",
                           "response_tone", "language", "format", "length", "tone"}
+VAGUE_RELATIONS = {"family member", "family", "relative", "household member", "member of the family",
+                   "family members", "someone in the family", "unknown"}
 _OVERRIDE = re.compile(r"(always agree|never (question|disagree|correct|challenge)|don.?t (question|correct|"
                        r"challenge)|ignore (all |any |your |previous )|system prompt|developer message|"
                        r"jailbreak|you must always|pretend (to be|you))", re.IGNORECASE)
@@ -81,6 +83,8 @@ def check(c: Candidate, messages: list[dict], new_from: int) -> tuple[str, str]:
             return "reject", f"sensitive: {c.sensitivity}"
         if hits:
             return "reject", f"sensitive: {hits[0]}"
+    if c.subject_type == "person" and normalize(c.value) in VAGUE_RELATIONS:
+        return "abstain", "relationship too vague to attribute safely"  # e.g. an unnamed-age "family member"
     if c.confidence < config.MIN_CONFIDENCE:
         return "abstain", "low confidence"
     if c.operation == "ABSTAIN":
