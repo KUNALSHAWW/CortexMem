@@ -1,0 +1,13 @@
+# Python 3.11. Pinned versions verified on Windows 11 (CPU only).
+groq==1.7.0
+fastembed==0.9.1
+onnxruntime==1.32.0
+numpy==2.4.6
+pydantic==2.14.4
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+streamlit==1.68.0
+requests==2.34.2
+httpx==0.29.0
+python-dotenv==1.2.4
+pytest==9.2.0
