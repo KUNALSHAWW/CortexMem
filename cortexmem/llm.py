@@ -78,7 +78,7 @@ class GroqLLM:
         # Deviation (README): Groq's strict json_schema mode for gpt-oss-20b rejected ~50% of generations for
         # this nested schema (json_validate_failed). JSON mode + schema in the prompt + Pydantic validation +
         # retries proved more reliable. Validation is still strict on our side.
-        schema = json.dumps(strict_schema(model))
+        schema = json.dumps(strict_schema(model), separators=(",", ":"))
         msgs = [{"role": "system", "content": f"{system}\n\nJSON SCHEMA of the object:\n{schema}"},
                 {"role": "user", "content": user}]
         for attempt in range(3):

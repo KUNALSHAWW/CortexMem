@@ -72,7 +72,7 @@ def main():
     ap.add_argument("--data", type=Path, default=None)
     ap.add_argument("--db", default=str(ROOT / "data" / "replay.db"))
     ap.add_argument("--keep-db", action="store_true")
-    ap.add_argument("--out", type=Path, default=ROOT / "reports" / "replay_report.json")
+    ap.add_argument("--out", type=Path, default=ROOT / "reports" / f"replay_{config.LLM_MODEL.split('/')[-1]}.json")
     a = ap.parse_args()
     if not a.keep_db:
         for suffix in ("", "-journal"):
@@ -86,11 +86,23 @@ def main():
         first_user = next((m["content"] for m in conv["messages"] if m["role"] == "user"), "")
         r = svc.recall(conv["user_id"], first_user, now=now)  # what a new conversation would receive
         t = time.perf_counter()
-        try:
-            rep = svc.ingest_conversation(conv)
-        except Exception as e:  # keep replaying; report the failure
-            rep = {"status": f"error: {type(e).__name__}: {e}", "ops": [], "rejected": [], "controls": []}
-        lat.append(time.perf_counter() - t)
+        waited = 0.0
+        for attempt in range(8):
+            try:
+                rep = svc.ingest_conversation(conv)
+                break
+            except Exception as e:  # keep replaying; report the failure
+                cause = re.sub(r"org_\w+", "org_[redacted]", str(e.__cause__ or ""))
+                rep = {"status": f"error: {type(e).__name__}: {e}", "ops": [], "rejected": [], "controls": []}
+                hint = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", cause)
+                wait = (int(hint.group(1) or 0) * 60 + float(hint.group(2)) + 2) if hint else 30
+                if "RateLimit" not in str(e) or wait > 600:
+                    print("   giving up:", cause[cause.find("Limit"):][:120])
+                    break
+                print(f"   rate limited on {conv['conversation_id']} ({'TPD' if 'per day' in cause else 'TPM'}), waiting {wait:.0f}s")
+                time.sleep(wait)  # ingestion is retryable: nothing was marked processed
+                waited += wait
+        lat.append(time.perf_counter() - t - waited)  # exclude free-tier quota waits from learn latency
         log.append({"conversation_id": conv["conversation_id"], "user": conv["user_id"],
                     "recall_at_start": [m["text"] for m in r["preferences"] + r["memories"]],
                     "learn": rep, "learn_seconds": round(lat[-1], 2)})
