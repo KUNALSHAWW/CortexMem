@@ -1,0 +1,7 @@
+   rate limited on c01 (TPD), waiting 827s
+c01 u1 [ok] ADD:User is vegetarian, ADD:User dislikes cilantro
+   rate limited on c02 (TPD), waiting 987s
+c02 u2 [ok] ADD:User is training for a half marathon in March, ADD:User's goal is to complete a half marathon, ADD:User has an upcoming half marathon event on 2027-03-01, ADD:User prefers to use miles for distance measurements
+   rate limited on c03 (TPD), waiting 1033s
+c03 u3 [ok] ADD:User has a DBMS mid-sem exam on 2026-10-10
+   rate limited on c04 (TPD), waiting 1027s

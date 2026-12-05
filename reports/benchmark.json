@@ -1,73 +1,122 @@
 {
-  "fastembed": {
-    "mode": "fastembed",
-    "model_load_s": 1.7,
-    "by_memory_count": {
-      "20": {
-        "first_query_ms": 7.1,
-        "p50_ms": 6.0,
-        "p95_ms": 8.0,
-        "max_ms": 11.3
-      },
-      "200": {
-        "first_query_ms": 14.0,
-        "p50_ms": 11.3,
-        "p95_ms": 14.7,
-        "max_ms": 51.5
-      },
-      "1000": {
-        "first_query_ms": 34.4,
-        "p50_ms": 36.2,
-        "p95_ms": 41.4,
-        "max_ms": 73.1
+  "retrieval_and_overhead_local": {
+    "fastembed": {
+      "mode": "fastembed",
+      "model_load_s": 1.36,
+      "by_memory_count": {
+        "20": {
+          "recall_cold_first_query_ms": 6.09,
+          "recall_warm": {
+            "p50_ms": 5.34,
+            "p95_ms": 6.37,
+            "max_ms": 13.51,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 5.19,
+            "p95_ms": 6.23,
+            "max_ms": 6.69,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 49.6
+        },
+        "200": {
+          "recall_cold_first_query_ms": 10.27,
+          "recall_warm": {
+            "p50_ms": 9.71,
+            "p95_ms": 11.54,
+            "max_ms": 13.7,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 9.6,
+            "p95_ms": 11.69,
+            "max_ms": 12.39,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 83.1
+        },
+        "1000": {
+          "recall_cold_first_query_ms": 31.49,
+          "recall_warm": {
+            "p50_ms": 34.03,
+            "p95_ms": 39.88,
+            "max_ms": 54.67,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 34.3,
+            "p95_ms": 39.98,
+            "max_ms": 55.7,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 83.5
+        }
+      }
+    },
+    "lexical": {
+      "mode": "lexical",
+      "model_load_s": 0.0,
+      "by_memory_count": {
+        "20": {
+          "recall_cold_first_query_ms": 0.59,
+          "recall_warm": {
+            "p50_ms": 0.47,
+            "p95_ms": 1.23,
+            "max_ms": 2.77,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 0.47,
+            "p95_ms": 0.59,
+            "max_ms": 1.67,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 0
+        },
+        "200": {
+          "recall_cold_first_query_ms": 3.78,
+          "recall_warm": {
+            "p50_ms": 3.8,
+            "p95_ms": 4.67,
+            "max_ms": 5.76,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 3.71,
+            "p95_ms": 4.61,
+            "max_ms": 4.98,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 0
+        },
+        "1000": {
+          "recall_cold_first_query_ms": 19.33,
+          "recall_warm": {
+            "p50_ms": 18.7,
+            "p95_ms": 20.52,
+            "max_ms": 36.9,
+            "n": 200
+          },
+          "send_message_overhead_mocked_llm": {
+            "p50_ms": 18.9,
+            "p95_ms": 21.34,
+            "max_ms": 33.57,
+            "n": 60
+          },
+          "memory_chars_added_per_reply_mean": 0
+        }
       }
     }
   },
-  "lexical": {
-    "mode": "lexical",
-    "model_load_s": 0.0,
-    "by_memory_count": {
-      "20": {
-        "first_query_ms": 0.7,
-        "p50_ms": 0.4,
-        "p95_ms": 0.5,
-        "max_ms": 0.9
-      },
-      "200": {
-        "first_query_ms": 3.2,
-        "p50_ms": 3.2,
-        "p95_ms": 4.0,
-        "max_ms": 5.1
-      },
-      "1000": {
-        "first_query_ms": 17.3,
-        "p50_ms": 16.6,
-        "p95_ms": 19.5,
-        "max_ms": 39.1
-      }
-    }
+  "control_interpretation": {
+    "note": "not measured (pass --live-control)"
   },
   "cost": {
-    "measured_tokens_per_conversation": {
-      "prompt": 2093,
-      "completion": 418
-    },
-    "assumptions": {
-      "conversations_per_user_month": 30,
-      "turns_per_conversation": 6,
-      "memory_context_tokens_per_turn": 150,
-      "control_turn_rate": 0.05,
-      "price_per_M_in": 0.075,
-      "price_per_M_out": 0.3
-    },
-    "usd_per_user_month": {
-      "learning": 0.00848,
-      "controls": 0.00017,
-      "added_reply_context": 0.00202,
-      "total": 0.01067
-    },
-    "usd_per_month_at_1M_users": 10669,
-    "target_per_user": 0.02,
-    "storage_note": "~1.7 KB/memory incl. 384-d float32 embedding; 50 memories/user ~ 85 KB"
+    "note": "no replay_gpt-oss-20b.json; run scripts/replay.py on openai/gpt-oss-20b first"
+  },
+  "machine": {
+    "os": "nt",
+    "cpu_count": 12
   }
 }
