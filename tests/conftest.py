@@ -6,7 +6,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cortexmem.embeddings import Embedder  # noqa: E402
-from cortexmem.models import Analysis, Candidate, ControlDecision, ControlOp  # noqa: E402
+from cortexmem.models import Analysis, Candidate, ControlDecision, ControlOp, FactCheck  # noqa: E402
 from cortexmem.service import MemoryService  # noqa: E402
 from cortexmem.store import Store  # noqa: E402
 
@@ -16,13 +16,18 @@ class FakeLLM:
     model = "fake"
 
     def __init__(self):
-        self.analyses, self.controls, self.replies, self.calls = [], [], [], []
+        self.analyses, self.controls, self.checks, self.replies, self.calls = [], [], [], [], []
         self.usage = {}
 
     def structured(self, system, user, model, name):
         self.calls.append((name, user))
-        q = self.analyses if model is Analysis else self.controls
-        r = q.pop(0) if q else (analysis() if model is Analysis else decision("none"))
+        if model is Analysis:
+            q, default = self.analyses, analysis()
+        elif model is ControlDecision:
+            q, default = self.controls, decision("none")
+        else:  # FactCheck (edit-time privacy classifier)
+            q, default = self.checks, fact_check()
+        r = q.pop(0) if q else default
         if isinstance(r, Exception):
             raise r
         return r(user) if callable(r) else r
@@ -45,9 +50,9 @@ def cand(text, attribute, value, idx=0, quote=None, **kw) -> Candidate:
     return Candidate(**base)
 
 
-def ctl(action, ids=(), target="", idx=0, sensitivity="none") -> ControlOp:
+def ctl(action, ids=(), target="", idx=0, sensitivity="none", quote=None) -> ControlOp:
     return ControlOp(action=action, memory_ids=list(ids), target_description=target, message_index=idx,
-                     evidence_quote="", sensitivity=sensitivity)
+                     evidence_quote=quote if quote is not None else "", sensitivity=sensitivity)
 
 
 def analysis(cands=(), controls=(), no_save=False, guest=False) -> Analysis:
@@ -58,6 +63,20 @@ def analysis(cands=(), controls=(), no_save=False, guest=False) -> Analysis:
 def decision(action, ids=(), staged=None, target="", sensitivity="none", question=None) -> ControlDecision:
     return ControlDecision(action=action, memory_ids=list(ids), staged_description=staged,
                            target_description=target, clarification_question=question, sensitivity=sensitivity)
+
+
+def fact_check(sensitivity="none", about_real_user=True, override=False) -> FactCheck:
+    return FactCheck(sensitivity=sensitivity, attributes_to_real_user=about_real_user,
+                     overrides_assistant_behavior=override)
+
+
+def provider_saw(llm, text) -> bool:
+    """True if `text` appeared in ANY prompt sent to the provider (structured or chat)."""
+    for _name, payload in llm.calls:
+        blob = payload if isinstance(payload, str) else " ".join(m["content"] for m in payload)
+        if text.lower() in blob.lower():
+            return True
+    return False
 
 
 def conv(cid, user, *user_msgs, started_at="2026-10-01T10:00:00+00:00"):

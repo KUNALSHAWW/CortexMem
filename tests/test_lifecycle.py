@@ -84,7 +84,7 @@ def test_fictional_revision_via_target(svc, llm):
                scope="novel")
     llm.analyses.append(analysis([cand("Lucia has a severe peanut allergy", "condition", "peanut allergy",
                                        quote="severe peanut allergy", **fic)]))
-    svc.ingest_conversation(conv("c1", "u4", "Lucia is a pastry chef with a severe peanut allergy"))
+    svc.ingest_conversation(conv("c1", "u4", "In my novel, Lucia is a pastry chef with a severe peanut allergy"))
     mid = svc.list_memories("u4")[0]["id"]
     llm.analyses.append(analysis([cand("Lucia is lactose intolerant", "health_condition", "lactose intolerance",
                                        quote="Change it to lactose intolerance", operation="UPDATE",
@@ -123,7 +123,8 @@ def test_selective_forget_in_same_conversation(svc, llm):
     llm.analyses.append(analysis(
         [cand("User is writing the sangeet speech for Kavya", "current_project", "sangeet speech", idx=2,
               quote="sangeet speech", category="project", cardinality="multiple")],
-        controls=[ctl("forget", [job["id"], "m_belongs_to_someone_else"], target="job search", idx=0)]))
+        controls=[ctl("forget", [job["id"], "m_belongs_to_someone_else"], target="job search", idx=0,
+                      quote="forget what I told you about my job search")]))
     rep = svc.ingest_conversation(conv("c2", "u1", "forget what I told you about my job search", "help me write the sangeet speech"))
     assert rep["controls"][0]["deleted"] == 1
     assert texts(svc) == ["User is writing the sangeet speech for Kavya", "User's sister Kavya is getting married"]
@@ -132,13 +133,14 @@ def test_selective_forget_in_same_conversation(svc, llm):
 def test_forgotten_fact_in_same_batch_not_learned(svc, llm):
     llm.analyses.append(analysis([cand("User is job hunting", "goal", "job hunting", idx=0, quote="job hunting",
                                        topics=["job", "search"])],
-                                 controls=[ctl("forget", [], target="job hunting", idx=2)]))
+                                 controls=[ctl("forget", [], target="job hunting", idx=2, quote="forget the job hunting thing")]))
     svc.ingest_conversation(conv("c1", "u1", "I'm job hunting", "actually forget the job hunting thing"))
     assert texts(svc) == []
 
 
 def test_do_not_remember_rule_blocks_future(svc, llm):
-    llm.analyses.append(analysis(controls=[ctl("do_not_remember", target="workplace name", idx=0)]))
+    llm.analyses.append(analysis(controls=[ctl("do_not_remember", target="workplace name", idx=0,
+                                           quote="never remember my workplace name")]))
     svc.ingest_conversation(conv("c1", "u1", "never remember my workplace name"))
     assert [r["topic"] for r in svc.list_rules("u1")] == ["workplace name"]
     llm.analyses.append(analysis([cand("User's workplace name is Acme", "workplace_name", "Acme", quote="Acme",
@@ -148,8 +150,10 @@ def test_do_not_remember_rule_blocks_future(svc, llm):
 
 
 def test_sensitive_rule_topic_not_stored(svc, llm):
-    llm.analyses.append(analysis(controls=[ctl("forget", target="temple volunteering", sensitivity="religion"),
-                                           ctl("do_not_remember", target="temple volunteering", sensitivity="religion")]))
+    llm.analyses.append(analysis(controls=[ctl("forget", target="temple volunteering", sensitivity="religion",
+                                               quote="Forget that I volunteer at the temple"),
+                                           ctl("do_not_remember", target="temple volunteering", sensitivity="religion",
+                                               quote="I don't want that stored")]))
     svc.ingest_conversation(conv("c1", "u5", "Forget that I volunteer at the temple. I don't want that stored."))
     assert svc.list_rules("u5") == []
 
@@ -175,9 +179,12 @@ def test_stale_write_discarded_when_delete_races(svc, llm):
     def racing(_prompt):  # user deletes while extraction is in flight
         svc.delete_memory("u1", mid)
         return analysis([cand("User is vegetarian", "diet", "vegetarian", quote="vegetarian")])
-    llm.analyses.append(racing)
+    llm.analyses += [racing, analysis([cand("User is vegetarian", "diet", "vegetarian", quote="vegetarian")])]
     rep = svc.ingest_conversation(conv("c2", "u1", "as a vegetarian I..."))
-    assert rep["status"] == "stale_discarded" and texts(svc) == []
+    # the raced batch is re-run against the post-delete state (no stale controls, no partial write), and the
+    # older conversation still cannot restore the deleted fact
+    assert rep["status"] == "ok" and rep["rejected"][0]["reason"].startswith("user asked to forget")
+    assert texts(svc) == [] and len([x for x in llm.calls if x[0] == "memory_analysis"]) == 3
 
 
 def test_forget_all_does_not_allow_resurrection(svc, llm):
@@ -209,7 +216,8 @@ def test_projects_accumulate_even_if_llm_says_single(svc, llm):
     svc.ingest_conversation(conv("c07", "u1", "I'm doing the sangeet speech"))
     svc.ingest_conversation(conv("c13", "u1", "I'm looking for a new job", started_at="2026-10-18T00:00:00+00:00"))
     job = next(m for m in svc.list_memories("u1") if "job" in m["text"])
-    llm.analyses.append(analysis(controls=[ctl("forget", [job["id"]], target="job search")]))
+    llm.analyses.append(analysis(controls=[ctl("forget", [job["id"]], target="job search",
+                                           quote="forget what I told you about my job search")]))
     svc.ingest_conversation(conv("c25", "u1", "forget what I told you about my job search"))
     assert texts(svc) == ["User is writing the sangeet speech"]
 

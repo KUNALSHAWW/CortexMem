@@ -1,0 +1,60 @@
+E   AssertionError: assert ['User likes apples'] == []
+E   AssertionError: assert ['User likes ... likes pears'] == ['User likes pears']
+E   AssertionError: assert ['User likes apples'] == []
+E   AssertionError: assert ['User likes ... plays chess'] == ['User plays chess']
+E   AssertionError: assert ['User likes ... likes pears'] == ['User likes pears']
+E   AssertionError: assert [] == ['User plays chess']
+E   AssertionError: assert ['User uses k... for driving'] == ['User uses k... for running']
+E   AssertionError: assert 1 == 2
+E   AssertionError: assert 1 == 2
+E   AssertionError: assert [] == ['User uses m... for running']
+E   Failed: DID NOT RAISE ValueError
+E   Failed: DID NOT RAISE ValueError
+E   Failed: DID NOT RAISE Exception
+E   Failed: DID NOT RAISE ValueError
+E   Failed: DID NOT RAISE ValueError
+E   AssertionError: assert ['Lucia has diabetes'] == []
+E   AssertionError: assert ['User has bipolar disorder'] == []
+E   AssertionError: assert ('Pune' not in 'This is a p...hing stored.'
+E   AssertionError: assert ['User lives in Pune'] == []
+E   AssertionError: assert (True and not True)
+E   AssertionError: assert ('clarify' == 'forget'
+E   assert not True
+E   AssertionError: assert ['User likes apples'] == []
+E   AssertionError: assert ['User likes apples'] == []
+E   AssertionError: assert [] == ['User lives in Pune']
+E   AssertionError: assert [] == ['User lives in Pune']
+E   AssertionError: assert ('forget_all' != 'forget_all')
+E   AssertionError: assert ['User wants ...l 2020-01-01'] == ['User prefers short answers']
+E   KeyError: 'message_count'
+PASSED tests/test_audit_regressions.py::test_A_reopened_chat_does_not_relearn_deleted_fact
+FAILED tests/test_audit_regressions.py::test_A_forget_all_blocks_pending_unlearned_chat
+FAILED tests/test_audit_regressions.py::test_A_new_information_after_forget_all_is_learnable
+FAILED tests/test_audit_regressions.py::test_A_chat_forget_all_with_pending_messages
+FAILED tests/test_audit_regressions.py::test_A_direct_delete_blocks_restatement_in_pending_chat_only
+FAILED tests/test_audit_regressions.py::test_A_delayed_historical_ingestion_after_forget_all_survives_restart
+FAILED tests/test_audit_regressions.py::test_A_inflight_delete_retries_and_keeps_unrelated
+FAILED tests/test_audit_regressions.py::test_B_scoped_preferences_do_not_overwrite_each_other
+FAILED tests/test_audit_regressions.py::test_B_explicit_target_in_other_scope_is_rejected
+FAILED tests/test_audit_regressions.py::test_B_no_semantic_dedup_across_attributes
+FAILED tests/test_audit_regressions.py::test_B_negation_only_hits_same_scope
+FAILED tests/test_audit_regressions.py::test_C_edit_rejects_keyword_free_sensitive_fact_via_classifier
+FAILED tests/test_audit_regressions.py::test_C_edit_keyword_backstop_catches_bipolar
+FAILED tests/test_audit_regressions.py::test_C_edit_fails_closed_when_classifier_unavailable
+FAILED tests/test_audit_regressions.py::test_C_edit_text_value_must_agree - F...
+FAILED tests/test_audit_regressions.py::test_C_edit_respects_do_not_remember_rule
+FAILED tests/test_audit_regressions.py::test_C_fictional_label_not_trusted_without_fiction_context
+FAILED tests/test_audit_regressions.py::test_C_fictional_label_cannot_carry_user_fact
+FAILED tests/test_audit_regressions.py::test_D_private_show_memories_sends_no_memory_to_provider
+FAILED tests/test_audit_regressions.py::test_D_private_forget_resolves_locally
+FAILED tests/test_audit_regressions.py::test_D_guest_first_message_never_sends_owner_memories
+FAILED tests/test_audit_regressions.py::test_E_confirmation_note_does_not_repeat_deleted_text
+FAILED tests/test_audit_regressions.py::test_E_forget_all_resets_model_context_of_open_chat
+FAILED tests/test_audit_regressions.py::test_F_late_no_save_purges_memories_learned_from_this_chat
+FAILED tests/test_audit_regressions.py::test_F_no_save_in_later_batch_discards_whole_conversation
+FAILED tests/test_audit_regressions.py::test_F_control_with_fabricated_evidence_ignored
+FAILED tests/test_audit_regressions.py::test_F_control_from_context_message_not_reapplied
+FAILED tests/test_audit_regressions.py::test_F_forget_all_confirmation_is_strict
+FAILED tests/test_audit_regressions.py::test_F_scoped_and_expired_preferences
+FAILED tests/test_audit_regressions.py::test_F_chat_ownership_and_duplicate_submission
+29 failed, 1 passed, 1 warning in 0.48s

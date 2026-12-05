@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .llm import LLMError
+from .policy import PolicyUnavailable
 from .service import MemoryService, build_service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -28,6 +29,7 @@ class ChatIn(BaseModel):
 
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
+    client_msg_id: str | None = Field(default=None, max_length=64)  # idempotency key for retries/reruns
 
 
 class EditIn(BaseModel):
@@ -69,9 +71,9 @@ def create_app(svc: MemoryService | None = None) -> FastAPI:
             raise HTTPException(422, "invalid account id")
         return aid
 
-    def chat_of(cid: str):
-        try:
-            return S().get_chat(cid)
+    def chat_of(aid: str, cid: str):
+        try:  # ownership check: another account's chat is reported exactly like a missing one
+            return S().get_chat(cid, acct(aid))
         except KeyError:
             raise HTTPException(404, "chat not found")
 
@@ -110,6 +112,8 @@ def create_app(svc: MemoryService | None = None) -> FastAPI:
             raise HTTPException(404, "memory not found")
         except ValueError as ex:
             raise HTTPException(422, str(ex))
+        except PolicyUnavailable as ex:
+            raise HTTPException(503, str(ex))
 
     @app.delete("/accounts/{aid}/memories/{mid}")
     def delete(aid: str, mid: str):
@@ -145,31 +149,31 @@ def create_app(svc: MemoryService | None = None) -> FastAPI:
     def new_chat(aid: str, c: ChatIn):
         return S().create_chat(acct(aid), private=c.private)
 
-    @app.get("/chats/{cid}")
-    def get_chat(cid: str):
-        s = chat_of(cid)
+    @app.get("/accounts/{aid}/chats/{cid}")
+    def get_chat(aid: str, cid: str):
+        s = chat_of(aid, cid)
         return {**s.summary(), "messages": s.messages, "last_report": s.last_report}
 
-    @app.post("/chats/{cid}/messages")
-    def send(cid: str, m: MessageIn):
-        chat_of(cid)
+    @app.post("/accounts/{aid}/chats/{cid}/messages")
+    def send(aid: str, cid: str, m: MessageIn):
+        chat_of(aid, cid)
         try:
-            return S().send_message(cid, m.content)
+            return S().send_message(cid, m.content, client_msg_id=m.client_msg_id, account_id=aid)
         except ValueError as e:
             raise HTTPException(422, str(e))
 
-    @app.post("/chats/{cid}/end")
-    def end(cid: str):
-        chat_of(cid)
+    @app.post("/accounts/{aid}/chats/{cid}/end")
+    def end(aid: str, cid: str):
+        chat_of(aid, cid)
         try:
-            return S().end_chat(cid)
+            return S().end_chat(cid, aid)
         except LLMError as e:
             raise HTTPException(503, f"learning failed, chat kept for retry ({e})")
 
-    @app.delete("/chats/{cid}")
-    def delete_chat(cid: str):
-        chat_of(cid)
-        return S().delete_chat(cid)
+    @app.delete("/accounts/{aid}/chats/{cid}")
+    def delete_chat(aid: str, cid: str):
+        chat_of(aid, cid)
+        return S().delete_chat(cid, aid)
 
     @app.post("/reset")
     def reset(r: ResetIn):

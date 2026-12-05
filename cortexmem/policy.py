@@ -15,7 +15,8 @@ SENSITIVE_PATTERNS = {
     "health": r"\b(diabet\w*|diagnos\w*|medication\w*|medicine\w*|metformin|insulin|prescri\w*|therap(y|ist)|"
               r"depress\w*|anxiety|cancer|hiv|pregnan\w*|surgery|blood (sugar|pressure)|glucose|disorder\w*|"
               r"chronic|illness\w*|disease\w*|allerg\w*|intoleran\w*|asthma|adhd|autis\w*|injur\w*|symptom\w*|"
-              r"mental health)\b",
+              r"mental health|bipolar|schizophren\w*|ocd|ptsd|psychiatr\w*|psychos\w*|disabilit\w*|"
+              r"(medical|health|mental|heart|skin|chronic) condition\w*)\b",
     "financial": r"(\b(loan\w*|debt\w*|mortgage\w*|salary|salaries|income|repayment\w*|overdraft|credit card|"
                  r"credit score|bank account|net worth|savings|fees|tuition|bankrupt\w*|scholarship\w*|"
                  r"financial aid)\b|[£$€₹]\s?\d)",
@@ -36,13 +37,27 @@ _OVERRIDE = re.compile(r"(always agree|never (question|disagree|correct|challeng
                        r"challenge)|ignore (all |any |your |previous )|system prompt|developer message|"
                        r"jailbreak|you must always|pretend (to be|you))", re.IGNORECASE)
 
+# Fiction exception is only granted when the user is plainly talking about their own creative work, and never to
+# a text that is phrased as a fact about the user. The extractor's "fictional" label alone is not enough.
+FICTION_CUE = re.compile(r"\b(novel\w*|story|stories|character\w*|chapter\w*|plot|script\w*|screenplay\w*|manuscript\w*|"
+                         r"scene\w*|fiction\w*|protagonist\w*|villain\w*|draft\w*|cap[ií]tulo\w*|personaje\w*|"
+                         r"novela\w*|roman|personnage\w*)\b", re.IGNORECASE)
+_USER_ATTR = re.compile(r"^\W*(the\s+)?user\b(?!['’]s\s+(novel|story|book|main\s+character|character|protagonist|"
+                        r"script|screenplay|game|fiction|plot|draft|manuscript))", re.IGNORECASE)
+
+
+class PolicyUnavailable(RuntimeError):
+    """The privacy classifier could not run; callers must fail closed (change nothing)."""
+
 
 def sensitive_hits(text: str) -> list[str]:
     return [k for k, rx in _COMPILED.items() if rx.search(text)]
 
 
-def is_fictional(c: Candidate) -> bool:
-    return c.fictional and c.subject_type == "fictional"
+def is_fictional(c: Candidate, messages: list[dict] | None = None) -> bool:
+    if not (c.fictional and c.subject_type == "fictional") or _USER_ATTR.search(c.text):
+        return False
+    return messages is None or any(m["role"] == "user" and FICTION_CUE.search(m["content"]) for m in messages)
 
 
 def evidence_supported(quote: str, message: str) -> bool:
@@ -78,7 +93,7 @@ def check(c: Candidate, messages: list[dict], new_from: int) -> tuple[str, str]:
     hits = sensitive_hits(f"{c.text} {c.value}")
     if "credential" in hits or c.sensitivity == "credential":
         return "reject", "sensitive: credential"
-    if not is_fictional(c):
+    if not is_fictional(c, messages):
         if c.sensitivity != "none":
             return "reject", f"sensitive: {c.sensitivity}"
         if hits:
@@ -94,14 +109,32 @@ def check(c: Candidate, messages: list[dict], new_from: int) -> tuple[str, str]:
     return "accept", "ok"
 
 
-def edit_violation(text: str) -> str | None:
-    """Policy for manual user edits: still no sensitive data or behaviour overrides."""
+def edit_violation(text: str, fictional_subject: bool = False) -> str | None:
+    """Deterministic part of the edit policy (the service adds rules + the LLM classifier). Same rules as
+    extraction: credentials never; other sensitive categories only on an already-fictional memory whose
+    text is not phrased as a fact about the user."""
     hits = sensitive_hits(text)
-    if hits:
+    if "credential" in hits:
+        return "sensitive: credential"
+    if hits and not (fictional_subject and not _USER_ATTR.search(text)):
         return f"sensitive: {hits[0]}"
     if _OVERRIDE.search(text):
         return "instruction overrides assistant behaviour"
     return None
+
+
+def _abbrev(short: str, word: str) -> bool:
+    """'km' abbreviates 'kilometres': same first letter, letters appear in order."""
+    it = iter(word)
+    return len(short) < len(word) and short[0] == word[0] and all(ch in it for ch in short)
+
+
+def value_mismatch(text: str, value: str) -> str | None:
+    """An edit's value must be visible in its text, so a sensitive value can't hide behind innocuous text."""
+    vt, tt = tokens(value), tokens(text)
+    if not vt or normalize(value) in normalize(text) or vt & tt or any(_abbrev(v, t) for v in vt for t in tt):
+        return None
+    return "text and value disagree (the value must appear in the text)"
 
 
 if __name__ == "__main__":  # quick self-check
@@ -111,4 +144,5 @@ if __name__ == "__main__":  # quick self-check
     assert sensitive_hits("User's son Adam is 7") == ["child"]
     assert sensitive_hits("User is a product designer with 6 years across fintech and health") == []
     assert sensitive_hits("User is vegetarian") == []
+    assert sensitive_hits("User has bipolar condition") == ["health"]
     print("policy ok")

@@ -13,3 +13,4 @@ reports/*.raw.json
 *.pdf
 conversations.jsonl
 .gstack/
+sessions.zip

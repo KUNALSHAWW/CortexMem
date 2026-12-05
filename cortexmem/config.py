@@ -24,6 +24,7 @@ RECALL_K = int(os.getenv("CORTEXMEM_RECALL_K", 5))
 RECALL_THRESHOLD = _f("CORTEXMEM_RECALL_THRESHOLD", 0.20)  # replay: relevant >=0.25, unrelated <=0.12
 RECALL_THRESHOLD_LEXICAL = _f("CORTEXMEM_RECALL_THRESHOLD_LEXICAL", 0.12)
 RECALL_CHAR_BUDGET = int(os.getenv("CORTEXMEM_RECALL_CHAR_BUDGET", 1200))
+RECALL_MAX_PREFS = int(os.getenv("CORTEXMEM_RECALL_MAX_PREFS", 5))  # general prefs always, scoped only if relevant
 
 # Reconciliation / policy knobs
 DUPLICATE_SIM = _f("CORTEXMEM_DUPLICATE_SIM", 0.90)

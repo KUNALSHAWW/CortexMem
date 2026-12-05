@@ -76,6 +76,9 @@ class Store:
             self.conn.execute("PRAGMA foreign_keys=ON")
             self.conn.execute("PRAGMA secure_delete=ON")
             self.conn.executescript(SCHEMA)
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(accounts)")}
+            if "forget_all_at" not in cols:  # migration for databases created before the audit fixes
+                self.conn.execute("ALTER TABLE accounts ADD COLUMN forget_all_at TEXT")
 
     @contextmanager
     def tx(self):
@@ -110,6 +113,14 @@ class Store:
     def generation(self, account_id: str) -> int:
         r = self._q("SELECT generation FROM accounts WHERE id=?", (account_id,))
         return r[0][0] if r else 0
+
+    def forget_all_at(self, account_id: str) -> str | None:
+        r = self._q("SELECT forget_all_at FROM accounts WHERE id=?", (account_id,))
+        return r[0][0] if r else None
+
+    @staticmethod
+    def set_forget_all_at(c, account_id: str, at: str) -> None:
+        c.execute("UPDATE accounts SET forget_all_at=? WHERE id=?", (at, account_id))
 
     @staticmethod
     def bump_generation(c, account_id: str) -> None:
@@ -150,6 +161,11 @@ class Store:
         for mid in memory_ids:  # account_id in the WHERE clause enforces isolation
             n += c.execute("DELETE FROM memories WHERE account_id=? AND id=?", (account_id, mid)).rowcount
         return n
+
+    @staticmethod
+    def delete_by_source(c, account_id: str, conversation_id: str) -> int:
+        return c.execute("DELETE FROM memories WHERE account_id=? AND source_conversation_id=?",
+                         (account_id, conversation_id)).rowcount
 
     @staticmethod
     def delete_all_memories(c, account_id: str) -> int:

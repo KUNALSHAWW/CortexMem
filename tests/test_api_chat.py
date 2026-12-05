@@ -17,7 +17,7 @@ def chat(client, aid="u1", private=False):
 
 
 def say(client, cid, text):
-    r = client.post(f"/chats/{cid}/messages", json={"content": text})
+    r = client.post(f"/accounts/u1/chats/{cid}/messages", json={"content": text})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -27,7 +27,7 @@ def learn_vegetarian(client, llm, aid="u1"):
     say(client, cid, "I'm vegetarian, suggest a dinner")
     llm.analyses.append(analysis([cand("User is vegetarian", "diet", "vegetarian", quote="I'm vegetarian",
                                        topics=["food", "dinner", "recipes"])]))
-    assert client.post(f"/chats/{cid}/end").json()["ops"][0]["op"] == "ADD"
+    assert client.post(f"/accounts/u1/chats/{cid}/end").json()["ops"][0]["op"] == "ADD"
     return cid
 
 
@@ -52,7 +52,7 @@ def test_forget_that_in_chat_is_immediate(client, llm):
     learn_vegetarian(client, llm)
     mid = client.get("/accounts/u1/memories").json()[0]["id"]
     cid = chat(client)
-    llm.controls.append(decision("forget", [mid], target="vegetarian diet"))
+    llm.controls += [decision("forget", target="vegetarian diet"), decision("forget", [mid])]  # intent, resolve
     r = say(client, cid, "forget that I'm vegetarian")
     assert r["action"] == "forget" and "committed" in r["action_note"]
     assert client.get("/accounts/u1/memories").json() == []
@@ -66,7 +66,7 @@ def test_forget_staged_fact_from_current_chat(client, llm):
     say(client, cid, "actually forget that")
     llm.analyses.append(analysis([cand("User is thinking of quitting their job", "goal", "quit job", idx=0,
                                        quote="quitting my job", topics=["job", "quitting"])]))
-    rep = client.post(f"/chats/{cid}/end").json()
+    rep = client.post(f"/accounts/u1/chats/{cid}/end").json()
     assert rep["rejected"][0]["reason"].startswith("user asked to forget") and client.get("/accounts/u1/memories").json() == []
 
 
@@ -94,8 +94,8 @@ def test_private_chat_no_read_no_write_but_delete_works(client, llm, svc):
     cid = chat(client, private=True)
     assert say(client, cid, "dinner recipe please")["memory_ids"] == []
     say(client, cid, "I live in Pune")
-    assert client.post(f"/chats/{cid}/end").json()["status"] == "skipped"
-    llm.controls.append(decision("forget", [mid]))
+    assert client.post(f"/accounts/u1/chats/{cid}/end").json()["status"] == "skipped"
+    llm.controls.append(decision("forget", target="diet"))  # resolved locally: no memory-bearing call
     say(client, cid, "forget my diet")
     assert client.get("/accounts/u1/memories").json() == []
     assert not any("Pune" in u for n, u in llm.calls if n == "memory_analysis")  # private transcript never sent
@@ -110,7 +110,7 @@ def test_guest_session_disables_memory(client, llm):
     assert r["memory_ids"] == [] and r["chat"]["guest"]
     llm.controls.append(decision("show_memories"))
     assert "guest" in say(client, cid, "what do you remember about me?")["reply"]
-    assert client.post(f"/chats/{cid}/end").json()["status"] == "skipped"
+    assert client.post(f"/accounts/u1/chats/{cid}/end").json()["status"] == "skipped"
 
 
 def test_no_save_request_mid_chat(client, llm):
@@ -118,7 +118,7 @@ def test_no_save_request_mid_chat(client, llm):
     say(client, cid, "my dad's business is in trouble")
     llm.controls.append(decision("no_save"))
     say(client, cid, "please don't save anything from this chat")
-    assert client.post(f"/chats/{cid}/end").json()["status"] == "discarded"
+    assert client.post(f"/accounts/u1/chats/{cid}/end").json()["status"] == "discarded"
     assert not any(n == "memory_analysis" for n, _ in llm.calls)
 
 
@@ -131,11 +131,11 @@ def test_show_memories_lists_db_not_llm(client, llm):
 
 def test_delete_chat_vs_delete_memory(client, llm):
     cid = learn_vegetarian(client, llm)
-    assert client.delete(f"/chats/{cid}").json()["discarded_pending_learning"] is False
+    assert client.delete(f"/accounts/u1/chats/{cid}").json()["discarded_pending_learning"] is False
     assert len(client.get("/accounts/u1/memories").json()) == 1  # memory survives chat deletion
     cid2 = chat(client)
     say(client, cid2, "I live in Pune")
-    assert client.delete(f"/chats/{cid2}").json()["discarded_pending_learning"] is True
+    assert client.delete(f"/accounts/u1/chats/{cid2}").json()["discarded_pending_learning"] is True
     chat(client)
     assert len(client.get("/accounts/u1/memories").json()) == 1  # deleted chat was never learned
 
@@ -155,8 +155,8 @@ def test_llm_outage_degrades_gracefully(client, llm):
     llm.replies.append(LLMError("timeout"))
     assert "unavailable" in say(client, cid, "hello there friend")["reply"]
     llm.analyses.append(LLMError("rate limited"))
-    assert client.post(f"/chats/{cid}/end").status_code == 503
-    assert client.get(f"/chats/{cid}").json()["pending_learning"] is True  # kept for retry
+    assert client.post(f"/accounts/u1/chats/{cid}/end").status_code == 503
+    assert client.get(f"/accounts/u1/chats/{cid}").json()["pending_learning"] is True  # kept for retry
     llm.controls.append(LLMError("timeout"))
     assert "nothing was changed" in say(client, cid, "forget my diet")["reply"]
 
@@ -166,5 +166,5 @@ def test_reset_and_validation(client, llm):
     assert client.post("/reset", json={"account_id": "u1"}).json() == {"reset": "u1"}
     assert client.get("/accounts/u1/memories").json() == []
     assert client.get("/accounts/bad id!/memories").status_code in (404, 422)
-    assert client.post(f"/chats/{chat(client)}/messages", json={"content": ""}).status_code == 422
+    assert client.post(f"/accounts/u1/chats/{chat(client)}/messages", json={"content": ""}).status_code == 422
     assert client.get("/health").json()["status"] == "ok"

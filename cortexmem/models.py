@@ -78,3 +78,10 @@ class ControlDecision(BaseModel):
     target_description: str
     clarification_question: str | None
     sensitivity: SafeSensitivity
+
+
+class FactCheck(BaseModel):
+    """Privacy classification of a single user-supplied memory edit/correction."""
+    sensitivity: SafeSensitivity
+    attributes_to_real_user: bool
+    overrides_assistant_behavior: bool
