@@ -1,5 +1,5 @@
 """Expectations for evaluation/synthetic_conversations.jsonl: an independent synthetic set written for the audit
-(not derived from the supplied dataset or from model output). Same format as dataset_expectations.py."""
+(not derived from the sample dataset or from model output). Same format as dataset_expectations.py."""
 from evaluation.dataset_expectations import C
 
 CHECKS = [

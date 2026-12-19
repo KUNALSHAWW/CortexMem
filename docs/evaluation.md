@@ -82,7 +82,7 @@ A run counts only if `complete_run` is true (no errored conversation, no `--only
 
 ### 3a. Final code, gpt-oss-20b: partial (stopped)
 
-A fresh full replay of the 30 supplied conversations on the final memory code (`cortexmem/` is identical from
+A fresh full replay of the 30 sample conversations on the final memory code (`cortexmem/` is identical from
 `4ac9649` to the last commit) was started on `openai/gpt-oss-20b` and **stopped by the operator after 3 of 30
 conversations**. The Groq free tier's tokens-per-day limit forced a wait of 827–1,033 s before every conversation
 (3,874 s requested for c01–c04), which put completion 10+ hours away.
@@ -140,7 +140,7 @@ prompt build).
 **300 ms.** Local recall and the mocked-provider overhead stay under 40 ms p95 with 1,000 memories on this machine. The
 full reply latency includes the provider's reply generation, and a memory-command turn adds one or two LLM calls
 (intent, then resolve in a normal chat). Neither was measured on the final code, so compliance with the 300 ms
-requirement end to end is **not** claimed.
+budget end to end is **not** claimed.
 
 No SLA is implied; production latency depends on infrastructure and provider load.
 

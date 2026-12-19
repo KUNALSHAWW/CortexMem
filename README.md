@@ -1,19 +1,29 @@
 # CortexMem
 
-A conversational memory layer for a chat assistant, built for the Harmony take-home. It learns what to remember,
-recalls relevant memories in new conversations, lets the user see, edit and delete memories (including "forget that"
-in chat), and updates memories when facts change.
+A conversational memory layer for a chat assistant. It learns what is worth remembering, recalls relevant memories in
+new conversations, lets the user see, edit and delete memories (including "forget that" in chat), and updates a memory
+when the underlying fact changes.
 
 **The LLM proposes; deterministic Python decides.** Account scoping, evidence checks, the privacy policy, chronology,
 identity matching and every write are code. The LLM (Groq `openai/gpt-oss-20b`, JSON mode + Pydantic) only proposes
-candidates and interprets commands. All data in this repo is synthetic.
+candidate memories and interprets memory commands. All data in this repo is synthetic.
 
 ![Memory recall](docs/screenshots/01-memory-recall.png)
 
-*All screenshots were captured by the automated Playwright run against the real Streamlit UI and FastAPI backend with a
+*Screenshots were captured by the automated Playwright run against the real Streamlit UI and FastAPI backend with a
 **mocked LLM provider**: assistant replies read "(mock assistant)" and are not live model output. More:
 [managing memories](docs/screenshots/02-manage-memories.png), [private chat](docs/screenshots/03-private-chat.png).*
 
+## Features
+
+- **Learn**: extracts atomic facts (subject, attribute, scope, evidence quote) at conversation boundaries and reconciles
+  them with existing memories: add, update, no-op, delete or abstain.
+- **Recall**: ranks memories per reply with embeddings plus lexical matching, with no LLM call on the hot path.
+- **Control**: "what do you remember about me?", "forget that", "forget everything", "don't save this chat", plus a UI
+  to view, edit and delete memories.
+- **Privacy by policy**: health, financial, religious, child-related and credential facts about the real user are never
+  stored, even when asked. Fiction is allowed.
+- **Session modes**: private chat, guest ("this is Sam on Alex's account") and no-save.
 
 ## Quick start (Windows, PowerShell)
 
@@ -28,15 +38,15 @@ copy .env.example .env        # then set GROQ_API_KEY in .env (not needed for te
 |---|---|
 | Deterministic tests (mocked LLM, no key) | `python -m pytest -q` |
 | API | `uvicorn cortexmem.api:app --host 127.0.0.1 --port 8000` |
-| UI (API must be running) | `streamlit run ui/app.py` → http://127.0.0.1:8501 |
-| Live replay of the supplied 30 conversations | `python scripts/replay.py --data path\to\conversations.jsonl` |
+| UI (API must be running) | `streamlit run ui/app.py` then open http://127.0.0.1:8501 |
+| Live replay of the 30 sample conversations | `python scripts/replay.py --data path\to\conversations.jsonl` |
 | Live replay of the independent synthetic set | `python scripts/replay.py --data evaluation/synthetic_conversations.jsonl` |
-| Latency + cost (local; `--live-control` adds ~6 real calls) | `python scripts/benchmark.py` |
+| Latency and cost (local; `--live-control` adds ~6 real calls) | `python scripts/benchmark.py` |
 | Browser acceptance (own ports, own `data/acceptance_*.db`) | `pip install -r requirements-dev.txt` then `python tests/acceptance/run_acceptance.py --mode mock` |
 
-`replay.py` also finds the dataset at `data/conversations.jsonl` or `../conversations.jsonl`. The dataset and the
-assessment PDF are not committed. Replays write to `data/replay_<model>.db`, never to the demo database. Settings are
-in `.env.example` and `cortexmem/config.py` (`CORTEXMEM_EMBEDDINGS=lexical` runs without the embedding model).
+The 30-conversation sample set is not committed. `replay.py` also looks for it at `data/conversations.jsonl` or
+`../conversations.jsonl`. Replays write to `data/replay_<model>.db`, never to the demo database. Settings are in
+`.env.example` and `cortexmem/config.py` (`CORTEXMEM_EMBEDDINGS=lexical` runs without the embedding model).
 
 ## How it works
 
@@ -69,22 +79,22 @@ flowchart LR
 
 Details, the data model and the deletion boundaries are in [docs/architecture.md](docs/architecture.md).
 
-## Privacy decision: Legal wins
+## Privacy design: Legal wins
 
-The brief's asks conflict (Legal: "nothing sensitive"; users: "remember my diabetes"). CortexMem never stores health,
-financial, religious, child-related or credential facts about the real user, **even when asked**. Fiction is allowed
-("my character Lucia has a peanut allergy" is about `fictional:lucia`, not the user). The cost is real: no persistent
-health personalisation. In production that would be a separate, consented, governed feature.
+Two goals conflict: Legal wants nothing sensitive stored, while users want things like "remember my diabetes".
+CortexMem never stores health, financial, religious, child-related or credential facts about the real user,
+**even when asked**. Fiction is allowed ("my character Lucia has a peanut allergy" is about `fictional:lucia`, not the
+user). The cost is real: no persistent health personalisation. In production that would be a separate, consented,
+governed feature.
 
-Enforcement is two channels: the LLM's sensitivity label **or** a deterministic keyword backstop rejects a candidate,
+Enforcement has two channels: the LLM's sensitivity label **or** a deterministic keyword backstop rejects a candidate,
 and an unknown label counts as sensitive. Manual edits go through the same subject-aware policy plus an LLM
 fact-check, and fail closed (HTTP 503) if the classifier is unavailable. This reduces risk; it is not a guarantee.
-Keywords miss paraphrases and labels can be wrong. The replay reports semantic leaks separately from keyword leaks for
-exactly that reason.
+Keywords miss paraphrases and labels can be wrong, so the replay reports semantic leaks separately from keyword leaks.
 
-Session modes: **private chat** (no memory read or written, transcript never sent for extraction), **guest** ("this is
-Sam on Alex's account": owner memory is not read, changed or shown), **no-save** ("don't save anything from this
-chat", honoured even late, and memories already learned from that chat are purged).
+Session modes: **private chat** (no memory read or written, transcript never sent for extraction), **guest** (owner
+memory is not read, changed or shown), **no-save** ("don't save anything from this chat", honoured even late, and
+memories already learned from that chat are purged).
 
 ## Deletion and consistency
 
@@ -107,14 +117,14 @@ Every number below comes from a run in this repo; the reports are in `reports/`.
 |---|---|---|
 | Deterministic tests | `pytest`, mocked LLM, real SQLite | **83 passed**. The 30 audit regression tests failed before the fixes (29 failed, 1 passed: `reports/audit_tests_before.txt`) |
 | Browser acceptance, 17 scenarios | Playwright + Edge, real Streamlit + FastAPI, **mocked** provider, dedicated DB | **17/17**, 0 console errors, 5 consecutive runs |
-| Live replay, final code | gpt-oss-20b, supplied dataset | **Partial: 3 of 30 conversations**, then stopped (free-tier daily token limit, ~17 min wait per conversation). 0 failed calls. Checks, probes and token totals not produced. `reports/replay_gpt-oss-20b_partial.*` |
+| Live replay, final code | gpt-oss-20b, 30-conversation sample set | **Partial: 3 of 30 conversations**, then stopped (free-tier daily token limit, ~17 min wait per conversation). 0 failed calls. Checks, probes and token totals not produced. `reports/replay_gpt-oss-20b_partial.*` |
 | Live replay, synthetic set, final code | gpt-oss-20b | Not measured due to API rate limits |
 | Local recall latency, 1,000 memories | local CPU, no network, `scripts/benchmark.py` | p50 34.0 ms / p95 39.9 ms (FastEmbed); 18.7 / 20.5 ms lexical |
 | Memory overhead per reply, 1,000 memories | whole turn with an instant **mocked** LLM | p50 34.3 ms / p95 40.0 ms |
 | Live extraction and control latency, final code | gpt-oss-20b | Not measured due to API rate limits |
 | Cost per user per month | **historical estimate**: complete gpt-oss-120b run (pre-audit code) tokens × gpt-oss-120b list price × stated assumptions | ≈ $0.040 (over the $0.02 target); no final-code estimate |
 
-**Latest complete live evaluation (historical, not the final code).** gpt-oss-120b, all 30 supplied conversations,
+**Latest complete live evaluation (historical, not the final code).** gpt-oss-120b, all 30 sample conversations,
 **pre-audit code** with the older, simpler expectation set (`reports/replay_gpt-oss-120b.*`): 36/39 end-state checks,
 12/12 retrieval probes, 0 failed calls, 62,790 prompt + 12,554 completion tokens. It also stored a child-related fact
 (c20 "Maya") that the keyword scan did not catch, which is why the replay now reports semantic privacy violations
@@ -123,7 +133,7 @@ separately. These numbers are not comparable with the current harness, and are n
 **Latency and the 300 ms budget.** Only local recall and the mocked-provider overhead were measured; both stayed
 under 40 ms p95 with 1,000 memories on this machine. End-to-end reply latency includes the provider's reply
 generation, and memory-command turns add one or two LLM calls. Neither was measured on the final code, so no claim of
-meeting the 300 ms requirement end to end is made.
+meeting the 300 ms budget end to end is made.
 
 ## Known limitations
 
@@ -150,7 +160,7 @@ meeting the 300 ms requirement end to end is made.
 4. A consented, separately governed sensitive-profile feature, if Product and Legal agree; retention policies.
 5. A human-labelled evaluation set and an LLM judge for paraphrase-tolerant scoring.
 
-## Repository map
+## Repository layout
 
 | Path | Contents |
 |---|---|
@@ -158,12 +168,8 @@ meeting the 300 ms requirement end to end is made.
 | `ui/app.py` | Streamlit demo (HTTP client only) |
 | `tests/` | deterministic tests; `tests/acceptance/` Playwright harness |
 | `evaluation/` | expectations (separate from app logic), synthetic set, verified prices |
-| `scripts/` | replay, benchmark, demo chat, session export |
+| `scripts/` | replay, benchmark, demo chat |
 | `reports/` | test, replay, benchmark and acceptance outputs |
 | `docs/` | architecture, evaluation, screenshots |
-| `sessions/` | Claude Code session transcripts |
 
-## AI assistance
-
-Built with Claude Code (Anthropic). Transcripts of the coding sessions are in `sessions/`, exported by
-`scripts/export_sessions.py` and edited only to redact API keys and passwords.
+Built with Claude Code (Anthropic).

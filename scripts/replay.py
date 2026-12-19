@@ -6,7 +6,7 @@ intermediate-state checks tied to that conversation. After the last one, check t
 rules and retrieval probes. Deterministic behaviour is covered by pytest (mocked LLM); this script is the
 live evaluation and is never mixed with it.
 
-  python scripts/replay.py                                   # supplied dataset, fresh data/replay_<model>.db
+  python scripts/replay.py                                   # sample dataset, fresh data/replay_<model>.db
   python scripts/replay.py --data evaluation/synthetic_conversations.jsonl   # independent synthetic set
 """
 import argparse

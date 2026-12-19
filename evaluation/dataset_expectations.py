@@ -1,4 +1,4 @@
-"""Expected states for the supplied conversations.jsonl. Used only by the evaluator (scripts/replay.py), never by
+"""Expected states for the sample conversations.jsonl. Used only by the evaluator (scripts/replay.py), never by
 the app. Written from the conversations, not from model output.
 
 CHECKS  structured assertions over stored memories
