@@ -172,4 +172,4 @@ meeting the 300 ms budget end to end is made.
 | `reports/` | test, replay, benchmark and acceptance outputs |
 | `docs/` | architecture, evaluation, screenshots |
 
-Built with Claude Code (Anthropic).
+
